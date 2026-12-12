@@ -22,7 +22,7 @@ When `tokensave serve` starts, it picks a default project:
 
 1. With `--path <dir>`, the project at that directory, or none if it has no index.
 2. Otherwise, the project that contains the working directory (the nearest `.tokensave/` above it). A git repository without an index is initialized first when [`auto_init`](CLI-REFERENCE.md#settings-for-automatic-initialization) allows it.
-3. Failing that, the index of the main checkout when the working directory is a linked worktree. Next comes a registered project (the only one, or the one that contains or sits under the working directory). Last is a `roots` list that some clients put in their `initialize` request.
+3. If an uninitialized linked worktree's main checkout sets `"share_with_worktrees": true` in `.tokensave/config.json`, use the main checkout's index. Shared searches use the corresponding directory in the indexed checkout. Automatic registry selection applies when the server starts outside a Git checkout. Clients can also supply a `roots` list in their `initialize` request.
 4. If nothing matches, the server starts with **no default project** and logs `serving with no default project`.
 
 Each tool call then answers from the first of these that applies:

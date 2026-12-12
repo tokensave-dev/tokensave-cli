@@ -7,6 +7,13 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 
 ## [Unreleased]
 
+## [8.0.0-rc.6] - 2026-12-12
+
+Sixth release candidate for 8.0.0, built on `tokensave-core` 0.1.9 and
+`tokensave-mcp` 0.2.6. Enable release candidates with `upgrade_prerelease = true`
+or `TOKENSAVE_UPGRADE_PRERELEASE=1` before running `tokensave upgrade`, or install
+with `cargo install tokensave --version 8.0.0-rc.6 --locked`.
+
 ### Security
 
 - Require a fresh RustSec audit in CI for dependency and audit policy changes, including release version bumps. The 8.0.0 release candidate dependency set already carries `serde_json` 1.0.157, `rustix` 1.1.6 and `pin-project-lite` 0.2.19, and no longer includes `heapless` 0.8.0 (Refs #1410).
@@ -18,9 +25,15 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 ### Changed
 
 - Claude Code loads 1,381 bytes of managed rules per turn, down from 3,313 bytes. Its session-start guidance remains available after reset and retains CLI and native fallbacks. Run `tokensave install --agent claude` to refresh existing managed rules (Refs #1367, #1402).
+- MCP sends smaller tool schemas during startup and loads graph status on demand in compatible clients ([MCP #37](https://github.com/tokensave-dev/tokensave-mcp/pull/37)).
 
 ### Fixed
 
+- MCP startup honors worktree index isolation and scopes opt-in shared-index searches to the corresponding directory in the indexed checkout ([MCP #35](https://github.com/tokensave-dev/tokensave-mcp/pull/35)).
+- MCP full-file and line reads serve current working-tree content during an index build without graph freshness warnings. Map and signature reads continue to use the index ([MCP #37](https://github.com/tokensave-dev/tokensave-mcp/pull/37)).
+- Index sync removes ambiguous-call records with their callers. If database verification reports orphaned ambiguity records, run `tokensave sync -f` to rebuild the index ([Core #47](https://github.com/tokensave-dev/tokensave-core/pull/47)).
+- Publish sync and initialization locks after writing their owner PID, and preserve explicit worktree settings when seeding an index ([Core #48](https://github.com/tokensave-dev/tokensave-core/pull/48), [Core #49](https://github.com/tokensave-dev/tokensave-core/pull/49)).
+- Index C# local functions in their own scopes and attribute calls to the local function. Run `tokensave sync -f` to refresh existing C# indexes ([Core #51](https://github.com/tokensave-dev/tokensave-core/pull/51)).
 - Honor UTC offsets in transcript timestamps, keep the monitor lock stable across restarts, and distinguish lock failures from lock contention (Refs #1411).
 - Include process startup in Codex's MCP startup probe (Refs #1411).
 - Preserve custom Claude MCP settings on reinstall and return a configuration error for malformed server maps (Refs #1411).

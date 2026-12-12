@@ -167,9 +167,7 @@ fn caller_names(set: &BTreeSet<(String, u32)>) -> BTreeSet<String> {
     set.iter().map(|(n, _)| n.clone()).collect()
 }
 
-async fn callee_names(cg: &TokenSave, file: &str, name: &str) -> BTreeSet<String> {
-    let nodes = cg.get_all_nodes().await.unwrap();
-    let source = node(&nodes, file, name);
+async fn callee_names(cg: &TokenSave, nodes: &[Node], source: &Node) -> BTreeSet<String> {
     cg.get_outgoing_edges(&source.id)
         .await
         .unwrap()
@@ -376,6 +374,9 @@ public static partial class ClassA
     private static Product MethodX(System.Data.Common.DbConnection connection)
     {
         connection.Open();
+        return Factory.Make();
+    }
+
     private static Product MethodX(Credential credential)
     {
         _ = credential.GetToken();
@@ -423,14 +424,30 @@ public static class ClassB
     }
 }
 "#;
+    fn moved_credential_overload(nodes: &[Node]) -> &Node {
+        nodes
+            .iter()
+            .find(|node| {
+                node.file_path == "src/ClassA.Part2.cs"
+                    && node.name == "MethodX"
+                    && node
+                        .signature
+                        .as_deref()
+                        .is_some_and(|signature| signature.contains("(Credential credential)"))
+            })
+            .expect("the moved Credential overload must be indexed")
+    }
+
     let original_files = [
         ("src/ClassA.Part1.cs", OLD_PART),
         ("src/Factory.cs", FACTORY),
         ("src/ClassB.cs", ORCHESTRATOR),
     ];
     let (dir, cg) = index(&original_files).await;
+    let nodes = cg.get_all_nodes().await.unwrap();
+    let orchestrator = node(&nodes, "src/ClassB.cs", "Orchestrate");
     assert_eq!(
-        callee_names(&cg, "src/ClassB.cs", "Orchestrate").await,
+        callee_names(&cg, &nodes, orchestrator).await,
         BTreeSet::from([
             "Execute".to_string(),
             "Open".to_string(),
@@ -444,15 +461,15 @@ public static class ClassB
     write(dir.path(), "src/ClassA.Part2.cs", MOVED_PART);
     cg.sync().await.unwrap();
 
-    let incremental = callee_names(&cg, "src/ClassA.Part2.cs", "MethodX").await;
+    let nodes = cg.get_all_nodes().await.unwrap();
+    let moved = moved_credential_overload(&nodes);
+    let incremental = callee_names(&cg, &nodes, moved).await;
     assert_eq!(
         incremental,
         BTreeSet::from(["GetToken".to_string(), "Make".to_string()]),
         "the moved method must not inherit ClassB.Orchestrate's outgoing calls"
     );
 
-    let nodes = cg.get_all_nodes().await.unwrap();
-    let moved = node(&nodes, "src/ClassA.Part2.cs", "MethodX");
     let callees = cg.get_callees(&moved.id, 3).await.unwrap();
     assert!(
         callees
@@ -472,7 +489,8 @@ public static class ClassB
         "the moved method must not inherit unrelated callees: {incremental:?}"
     );
     cg.index_all().await.unwrap();
-    let full = callee_names(&cg, "src/ClassA.Part2.cs", "MethodX").await;
+    let nodes = cg.get_all_nodes().await.unwrap();
+    let full = callee_names(&cg, &nodes, moved_credential_overload(&nodes)).await;
     assert_eq!(incremental, full, "incremental and full edges must agree");
 }
 
