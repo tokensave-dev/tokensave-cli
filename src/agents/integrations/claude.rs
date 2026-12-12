@@ -346,14 +346,28 @@ fn install_mcp_server(claude_json_path: &Path, tokensave_bin: &str) -> Result<()
         }
     };
 
-    let bin = crate::agents::preserve_mcp_command(
-        claude_json.pointer("/mcpServers/tokensave/command"),
-        tokensave_bin,
-    );
-    claude_json["mcpServers"]["tokensave"] = json!({
-        "command": bin,
-        "args": ["serve"]
-    });
+    let invalid_object = |field| crate::errors::TokenSaveError::Config {
+        message: format!(
+            "expected {field} to be an object in {}",
+            claude_json_path.display()
+        ),
+    };
+    let root = claude_json
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("the configuration"))?;
+    let servers = root
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("mcpServers"))?;
+    let entry = servers
+        .entry("tokensave")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("mcpServers.tokensave"))?;
+    let bin = crate::agents::preserve_mcp_command(entry.get("command"), tokensave_bin);
+    entry.insert("command".to_string(), json!(bin));
+    entry.entry("args").or_insert_with(|| json!(["serve"]));
 
     safe_write_json_file(claude_json_path, &claude_json, backup.as_deref())?;
     crate::agent_note!(

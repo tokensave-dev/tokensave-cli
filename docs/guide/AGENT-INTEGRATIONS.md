@@ -204,6 +204,11 @@ Uninstall removes the TokenSave entry and preserves other hooks.
 }
 ```
 
+On reinstall, TokenSave keeps the existing Claude MCP arguments, environment,
+and other custom fields. It replaces the executable path if the previous
+command no longer resolves. Malformed server objects produce a configuration
+error and leave the file intact.
+
 ### SessionStart hook
 
 The CLI installer adds a Claude Code hook that restores TokenSave retrieval

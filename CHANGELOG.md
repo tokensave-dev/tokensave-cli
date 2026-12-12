@@ -23,6 +23,7 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 
 - Honor UTC offsets in transcript timestamps, keep the monitor lock stable across restarts, and distinguish lock failures from lock contention (Refs #1411).
 - Include process startup in Codex's MCP startup probe (Refs #1411).
+- Preserve custom Claude MCP settings on reinstall and return a configuration error for malformed server maps (Refs #1411).
 - Correct Antigravity cache pricing, keep incomplete transcript records available for later ingestion, and distinguish the UTC calendar month from a rolling 30-day accounting range (Refs #1411).
 
 - Preserve user rules, JSONC strings, and unrelated agent hooks or MCP settings during install and uninstall. Repair moved Droid hook binaries and handle spaces in hook paths (Refs #1411).
