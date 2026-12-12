@@ -87,7 +87,7 @@ The MCP server and the agent hooks resolve the project the same way. Search path
 
 By default, tokensave keeps the graph up to date without a background daemon or an OS-level file watcher. An [opt-in filesystem watcher](#opt-in-filesystem-watcher) can be turned on for `tokensave serve`; it adds to the mechanisms below rather than replacing them.
 
-**On-demand staleness check.** Every MCP tool call checks whether any indexed files have been modified since the last sync. If stale files are found, they are re-extracted before the tool response is returned. A 30-second cooldown prevents back-to-back calls from re-walking the tree on every keystroke.
+**On-demand staleness check.** MCP calls that use the default project's graph check whether indexed files have been modified since the last sync. If stale files are found, they are re-extracted before the response is returned. A 30-second cooldown prevents back-to-back calls from re-walking the tree on every keystroke. Full-file and line reads use working-tree content directly.
 
 **Catch-up sync on connect.** When the MCP server starts, it immediately runs a non-blocking catch-up sync that picks up any changes made while no agent was attached — a `git pull`, an IDE edit, a build step — so the very first tool call of a session sees a fresh index.
 
