@@ -28,7 +28,7 @@ pub fn session_start_context() -> serde_json::Value {
     json!({
         "hookSpecificOutput": {
             "hookEventName": claude_settings::SESSION_START,
-            "additionalContext": "For code exploration in an indexed project, start with TokenSave. Use `tokensave_context` to explore a task, `tokensave_search` to look up a named symbol, and `tokensave_read` for line ranges or a symbol map. If the MCP tools are unavailable and the TokenSave CLI is available, use `tokensave tool context`, `tokensave tool search`, and `tokensave tool read` from the project. Use native Grep for regex searches and native Read for files you are about to edit. Use native tools when TokenSave is unavailable, the project is unindexed, or the index does not cover the request."
+            "additionalContext": "For indexed projects, use TokenSave MCP, including `tokensave_read` for line ranges. If MCP is unavailable, use `tokensave tool context`, `tokensave tool search` or `tokensave tool read` from the project. Use native Grep for regex and native tools when the CLI or index cannot answer the request."
         }
     })
 }
@@ -346,14 +346,28 @@ fn install_mcp_server(claude_json_path: &Path, tokensave_bin: &str) -> Result<()
         }
     };
 
-    let bin = crate::agents::preserve_mcp_command(
-        claude_json.pointer("/mcpServers/tokensave/command"),
-        tokensave_bin,
-    );
-    claude_json["mcpServers"]["tokensave"] = json!({
-        "command": bin,
-        "args": ["serve"]
-    });
+    let invalid_object = |field| crate::errors::TokenSaveError::Config {
+        message: format!(
+            "expected {field} to be an object in {}",
+            claude_json_path.display()
+        ),
+    };
+    let root = claude_json
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("the configuration"))?;
+    let servers = root
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("mcpServers"))?;
+    let entry = servers
+        .entry("tokensave")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| invalid_object("mcpServers.tokensave"))?;
+    let bin = crate::agents::preserve_mcp_command(entry.get("command"), tokensave_bin);
+    entry.insert("command".to_string(), json!(bin));
+    entry.entry("args").or_insert_with(|| json!(["serve"]));
 
     safe_write_json_file(claude_json_path, &claude_json, backup.as_deref())?;
     crate::agent_note!(

@@ -50,7 +50,11 @@ fn test_reinstall_preserves_existing_resolvable_command() {
     // Pre-seed .claude.json with the user's command. Built with serde so
     // Windows backslash paths are escaped correctly.
     let seeded = serde_json::json!({
-        "mcpServers": {"tokensave": {"command": user_bin, "args": ["serve"]}}
+        "mcpServers": {"tokensave": {
+            "command": user_bin,
+            "args": ["serve", "--watch"],
+            "env": {"TOKENSAVE_LOG": "warn"}
+        }}
     });
     std::fs::write(home.join(".claude.json"), seeded.to_string()).unwrap();
 
@@ -65,6 +69,28 @@ fn test_reinstall_preserves_existing_resolvable_command() {
         user_bin,
         "existing resolvable command should be preserved on reinstall"
     );
+    assert_eq!(claude_json, seeded, "retain the existing MCP fields");
+}
+
+#[test]
+fn test_install_rejects_malformed_mcp_maps_without_rewriting_them() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path();
+    let path = home.join(".claude.json");
+    let ctx = make_install_ctx(home);
+    for (contents, field) in [
+        ("[]", "the configuration"),
+        (r#"{"mcpServers":[]}"#, "mcpServers"),
+        (
+            r#"{"mcpServers":{"tokensave":false}}"#,
+            "mcpServers.tokensave",
+        ),
+    ] {
+        std::fs::write(&path, contents).unwrap();
+        let error = ClaudeIntegration.install(&ctx).unwrap_err().to_string();
+        assert!(error.contains(&format!("expected {field} to be an object")));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+    }
 }
 
 #[test]
@@ -257,8 +283,7 @@ fn test_install_creates_managed_rules_file() {
         "managed rules file should mention tokensave tools"
     );
     assert!(
-        rules.contains("do not spawn an Explore agent (or any agent) for code")
-            && rules.contains("unless the user asks for one"),
+        rules.contains("Spawn code exploration agents only at the user's request."),
         "managed rules file should contain the single no-explore-agent rule (#604)"
     );
     assert!(
@@ -274,8 +299,8 @@ fn test_install_creates_managed_rules_file() {
         "managed rules file should contain the explore agent guidance paragraph"
     );
     assert!(
-        rules.contains("exclude_node_ids"),
-        "managed rules file should mention exclude_node_ids for dedup"
+        rules.contains("exact text (`literal: true`)"),
+        "managed rules file should preserve exact source search guidance"
     );
 }
 
@@ -308,8 +333,8 @@ fn test_install_does_not_touch_existing_claude_md() {
         "managed rules file should reference tokensave_context as the tool"
     );
     assert!(
-        rules.contains("exclude_node_ids"),
-        "managed rules file should mention exclude_node_ids for dedup"
+        rules.contains("tokensave_read"),
+        "managed rules file should preserve source read guidance"
     );
 }
 

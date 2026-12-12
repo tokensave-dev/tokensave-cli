@@ -2,7 +2,9 @@
 
 The tools and resources the tokensave MCP server exposes to agents, grouped by category.
 
-The server exposes more than 80 tools (one fewer when the optional `ast-grep` binary is not on `PATH`). Since 7.14.0 only the 11 core tools plus `tokensave_more` are listed by default; the rest are listed on demand through `tokensave_more`, stay callable by name, and are all listed with `"tools": "full"`. The tables below group the most commonly used ones by category. Most are read-only, safe to call in parallel, and annotated with `readOnlyHint`. The edit primitives are scoped to single files and re-index in place; session baseline and memory-recording tools also mutate local `.tokensave` state and are annotated as non-read-only. Four core tools (`tokensave_context`, `tokensave_search`, `tokensave_callers` and `tokensave_status`) are marked `anthropic/alwaysLoad` so they bypass the client's tool-search round-trip; `tokensave_callees` and `tokensave_impact` are loaded on demand (#1367).
+The server exposes more than 80 tools (one fewer when the optional `ast-grep` binary is not on `PATH`). Since 7.14.0 only the 11 core tools plus `tokensave_more` are listed by default. The other tools stay callable by name and are listed on demand through `tokensave_more`. Set `"tools": "full"` to list them all. Most tools are read-only, safe to call in parallel and annotated with `readOnlyHint`. The edit primitives are scoped to single files and re-index in place. Session baseline and memory-recording tools also mutate local `.tokensave` state.
+
+Clients that support deferred schemas load `tokensave_context`, `tokensave_search` and `tokensave_callers` up front using the `anthropic/alwaysLoad` annotation. They load `tokensave_status`, `tokensave_callees` and `tokensave_impact` on demand from the core list (#1367).
 
 ## Listing fewer tools
 
@@ -228,6 +230,8 @@ Symlinks and `..` are resolved before the check, so neither can point an edit ou
 **Read arguments.** `tokensave_read` accepts `file` (alias `path`), `mode`, `lines`, `start` (alias `start_line`), `end` (alias `end_line`), `if_digest`, `force`, `format`, and the graph selectors `graph_root`/`graph_branch`. For a 1-based inclusive range, pass `lines: "40-75"`, `start: 40, end: 75`, or `start_line: 40, end_line: 75`. You can mix spellings, and omitting both end spellings reads to the end of the file. If you send both spellings for the same bound, they must resolve to the same line number, such as `start: 40, start_line: "40"`. A range infers `mode: "lines"` unless a mode is explicit. In lines mode, `lines` takes precedence over the numeric bounds. Unknown parameters such as `offset` and `limit` are rejected by name.
 
 **What `tokensave_read` reads.** `tokensave_read` reads any file inside the project root, whether the index tracks it or not. That includes files matched by `.gitignore` or by the `exclude` list, such as `vendor/`. The index-backed tools (search, context, symbol, graph and file-listing tools) never return those files, because they are never indexed. `tokensave_read` refuses paths inside `.git`, since `.git/config` can hold credentials, and paths that resolve outside the root (#636, #866).
+
+`full` and `lines` read the current file directly and can be used while indexing runs. `map` and `signatures` use the index and can report freshness or indexing warnings (#1316).
 
 **Missing files.** When a missing path resolves under the selected root, `tokensave_read` reports the requested path, resolved candidate, and effective repository root. Use `tokensave_files` with `path` or `pattern` in the same graph to find an indexed path, then retry the read. If needed, load the tool with `tokensave_more` and `{"area":"navigate"}`. Permission failures, invalid paths, and graph configuration errors have separate diagnostics.
 
