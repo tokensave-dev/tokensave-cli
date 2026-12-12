@@ -82,10 +82,10 @@ the default list and loads on demand in compatible clients.
 | Claude managed rules body | 3,313 | 1,381 |
 | Claude SessionStart guidance | 575 | 296 |
 
-The rc.5 MCP measurement used the installed CLI over stdio in an isolated
-one-file project. The next candidate sizes are from tokensave-mcp's
-in-process tests. Both use compact JSON, the default toolset, savings reporting
-off and no sibling projects. Rule and hook sizes are from the rendered text.
+Both MCP measurements used the CLI over stdio in an isolated one-file project.
+The candidate was built against local Core and MCP. Both use compact JSON, the
+default toolset, savings reporting off and no sibling projects. Rule and hook
+sizes are from the rendered text.
 These are payload measurements. See the agent evaluations for end-to-end tokens,
 cost and task success.
 

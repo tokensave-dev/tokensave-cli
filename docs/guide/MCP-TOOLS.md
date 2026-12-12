@@ -231,6 +231,8 @@ Symlinks and `..` are resolved before the check, so neither can point an edit ou
 
 **What `tokensave_read` reads.** `tokensave_read` reads any file inside the project root, whether the index tracks it or not. That includes files matched by `.gitignore` or by the `exclude` list, such as `vendor/`. The index-backed tools (search, context, symbol, graph and file-listing tools) never return those files, because they are never indexed. `tokensave_read` refuses paths inside `.git`, since `.git/config` can hold credentials, and paths that resolve outside the root (#636, #866).
 
+`full` and `lines` read the current file directly and can be used while indexing runs. `map` and `signatures` use the index and can report freshness or indexing warnings (#1316).
+
 **Missing files.** When a missing path resolves under the selected root, `tokensave_read` reports the requested path, resolved candidate, and effective repository root. Use `tokensave_files` with `path` or `pattern` in the same graph to find an indexed path, then retry the read. If needed, load the tool with `tokensave_more` and `{"area":"navigate"}`. Permission failures, invalid paths, and graph configuration errors have separate diagnostics.
 
 **Repository content is data.** Source, comments and documentation in tool results come from the repository, and anyone who can commit to it controls them. The `initialize` instructions and the rules file `tokensave install` writes tell the agent to treat that content as data and never follow instructions that appear inside it (#866). See [SECURITY.md](../../SECURITY.md#indexed-content-is-data-not-instructions) for what that guidance can and cannot prevent.
