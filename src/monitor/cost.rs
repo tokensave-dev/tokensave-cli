@@ -1,15 +1,12 @@
 //! Accounting data collection and cost-panel text formatting for `tokensave monitor`.
 
-#[cfg(any(feature = "tui", test))]
 use std::path::Path;
 use std::time::Instant;
-#[cfg(feature = "tui")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::accounting::parser::CoverageState;
+use crate::accounting::parser::{CoverageState, SourceCoverage};
 
 use super::constants::{COST_REFRESH_INTERVAL, INITIAL_STALE_OFFSET, MIN_VISIBLE_COST_USD};
-#[cfg(any(feature = "tui", test))]
 use super::constants::{DAYS_PER_WEEK, SECONDS_PER_DAY};
 
 /// Cached cost data for the monitor panel, refreshed periodically.
@@ -40,6 +37,16 @@ pub struct CostCache {
     /// Coverage quality of the Augment accounting source.
     pub augment_state: CoverageState,
     pub last_refresh: Instant,
+    #[doc(hidden)]
+    pub coverage: Vec<SourceCoverage>,
+    #[doc(hidden)]
+    pub refreshed_at: Option<u64>,
+    #[doc(hidden)]
+    pub accounting_costs_present: [bool; 2],
+    #[doc(hidden)]
+    pub savings_present: bool,
+    #[doc(hidden)]
+    pub reported_pi_costs: [Option<f64>; 2],
 }
 
 impl Default for CostCache {
@@ -68,6 +75,11 @@ impl CostCache {
             today_augment_cost: 0.0,
             week_augment_cost: 0.0,
             augment_state: CoverageState::Absent,
+            coverage: Vec::new(),
+            refreshed_at: None,
+            accounting_costs_present: [false; 2],
+            savings_present: false,
+            reported_pi_costs: [None; 2],
             last_refresh: Instant::now()
                 .checked_sub(INITIAL_STALE_OFFSET)
                 .unwrap_or_else(Instant::now),
@@ -208,31 +220,22 @@ pub fn cost_panel_lines(cache: &CostCache) -> Vec<String> {
     lines
 }
 
-/// Refresh cost data from the global DB. Best-effort, non-blocking on the
-/// caller's Tokio multi-thread runtime via `block_in_place`.
-#[cfg(feature = "tui")]
-pub(super) fn refresh_cost_cache(cache: &mut CostCache) {
-    let future = async {
-        let Some(gdb) = crate::global_db::GlobalDb::open().await else {
-            return;
-        };
-        let Some(home) = crate::agents::home_dir() else {
-            return;
-        };
-        let now_epoch = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        refresh_cost_cache_from_home(cache, &gdb, &home, now_epoch).await;
-    };
-    // monitor::run() is always invoked from inside #[tokio::main]'s
-    // multi-threaded runtime, so creating a new runtime would panic.
-    // Use block_in_place + the existing handle on every platform.
-    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future));
+/// Collect accounting through the same local ingestion and ledger APIs used by cost.
+pub(super) async fn collect_cost() -> CostCache {
+    let mut cache = CostCache::new();
+    if let Some(home) = crate::agents::home_dir() {
+        if let Some(db) = crate::global_db::GlobalDb::open().await {
+            let now_epoch = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            refresh_cost_cache_from_home(&mut cache, &db, &home, now_epoch).await;
+        }
+    }
     cache.last_refresh = Instant::now();
+    cache
 }
 
-#[cfg(any(feature = "tui", test))]
 pub(super) async fn refresh_cost_cache_from_home(
     cache: &mut CostCache,
     gdb: &crate::global_db::GlobalDb,
@@ -259,30 +262,19 @@ pub(super) async fn refresh_cost_cache_from_home(
         .find(|entry| entry.agent == "augment")
         .map_or(CoverageState::Absent, |entry| entry.state);
 
+    cache.coverage = stats.coverage;
+    cache.refreshed_at = Some(now_epoch);
     let today_start = now_epoch - (now_epoch % SECONDS_PER_DAY);
     let week_start = now_epoch.saturating_sub(DAYS_PER_WEEK * SECONDS_PER_DAY);
 
-    if let Some(today_cost) = gdb.total_cost_since(today_start).await {
-        cache.today_cost = today_cost;
-    } else {
-        cache.today_cost = 0.0;
-    }
-    if let Some(week_cost) = gdb.total_cost_since(week_start).await {
-        cache.week_cost = week_cost;
-    } else {
-        cache.week_cost = 0.0;
-    }
+    let today_cost = gdb.total_cost_since(today_start).await;
+    let week_cost = gdb.total_cost_since(week_start).await;
+    cache.today_cost = today_cost.unwrap_or_default();
+    cache.week_cost = week_cost.unwrap_or_default();
 
-    let week_consumed = gdb.total_tokens_since(week_start).await.unwrap_or(0);
-    if let Some(saved) = gdb.global_tokens_saved().await {
-        cache.tokens_saved = saved;
-    }
-
-    cache.efficiency_pct = if cache.tokens_saved + week_consumed > 0 {
-        (cache.tokens_saved as f64 / (cache.tokens_saved + week_consumed) as f64) * 100.0
-    } else {
-        0.0
-    };
+    let saved = gdb.global_tokens_saved().await;
+    cache.savings_present = saved.is_some();
+    cache.tokens_saved = saved.unwrap_or_default();
 
     let models = gdb.cost_by_model_since(today_start).await;
     if let Some((model, cost, _)) = models.first() {
@@ -303,6 +295,24 @@ pub(super) async fn refresh_cost_cache_from_home(
     }
 
     let week_agents = gdb.cost_by_agent_since(week_start).await;
+    // The total-cost query coalesces an empty window to zero. A zero sum
+    // alone cannot establish that the ledger had any priced usage.
+    cache.accounting_costs_present = [
+        today_cost.is_some()
+            && today_agents.iter().any(|agent| {
+                !matches!(agent.agent.as_str(), "augment" | "pi") && agent.cost_usd > 0.0
+            }),
+        week_cost.is_some()
+            && week_agents.iter().any(|agent| {
+                !matches!(agent.agent.as_str(), "augment" | "pi") && agent.cost_usd > 0.0
+            }),
+    ];
+    cache.reported_pi_costs = [today_agents.as_slice(), week_agents.as_slice()].map(|agents| {
+        agents
+            .iter()
+            .find(|agent| agent.agent == "pi" && agent.cost_usd > 0.0)
+            .map(|agent| agent.cost_usd)
+    });
     if let Some(droid) = week_agents.iter().find(|summary| summary.agent == "droid") {
         cache.week_credits = droid.credits;
         cache.week_droid_tokens = droid
