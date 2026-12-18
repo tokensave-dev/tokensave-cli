@@ -294,26 +294,26 @@ fn coverage_lines(report: Option<&AccountingReport<'_>>, width: u16) -> Vec<Stri
         return Vec::new();
     };
     let mut lines = Vec::new();
-    let columns = usize::from(width.saturating_sub(2) / 22).clamp(1, 4);
-    for sources in report.provider_coverage.chunks(columns) {
-        lines.push(
-            sources
-                .iter()
-                .map(|source| {
-                    let state = match source.state {
-                        CoverageState::Complete => "complete",
-                        CoverageState::Partial => "partial",
-                        CoverageState::Absent => "absent",
-                    };
-                    format!("{} {}", source.agent, state)
-                })
-                .collect::<Vec<_>>()
-                .join(" · "),
-        );
-    }
-
     let today = &report.today_utc;
     let week = &report.rolling_7_days;
+    let usd =
+        |value: Option<f64>| value.map_or_else(|| "N/A".to_owned(), |value| format!("${value:.2}"));
+    if today.reported_pi_cost_usd.is_some() || week.reported_pi_cost_usd.is_some() {
+        lines.push(format!(
+            "Pi reported USD {} / {}",
+            usd(today.reported_pi_cost_usd),
+            usd(week.reported_pi_cost_usd)
+        ));
+    }
+    if today.reported_augment_subagent_cost_usd.is_some()
+        || week.reported_augment_subagent_cost_usd.is_some()
+    {
+        lines.push(format!(
+            "Augment subagent USD {} / {}",
+            usd(today.reported_augment_subagent_cost_usd),
+            usd(week.reported_augment_subagent_cost_usd)
+        ));
+    }
     let amount = |value: Option<u64>| value.map_or_else(|| "N/A".to_owned(), format_token_count);
     if report.droid_raw_tokens_7_days.is_some() {
         lines.push(format!(
@@ -333,24 +333,24 @@ fn coverage_lines(report: Option<&AccountingReport<'_>>, width: u16) -> Vec<Stri
             aiu(week.copilot_nano_aiu)
         ));
     }
-    let usd =
-        |value: Option<f64>| value.map_or_else(|| "N/A".to_owned(), |value| format!("${value:.2}"));
-    if today.reported_pi_cost_usd.is_some() || week.reported_pi_cost_usd.is_some() {
-        lines.push(format!(
-            "Pi reported USD {} / {}",
-            usd(today.reported_pi_cost_usd),
-            usd(week.reported_pi_cost_usd)
-        ));
+    let columns = usize::from(width.saturating_sub(2) / 22).clamp(1, 4);
+    for sources in report.provider_coverage.chunks(columns) {
+        lines.push(
+            sources
+                .iter()
+                .map(|source| {
+                    let state = match source.state {
+                        CoverageState::Complete => "complete",
+                        CoverageState::Partial => "partial",
+                        CoverageState::Absent => "absent",
+                    };
+                    format!("{} {}", source.agent, state)
+                })
+                .collect::<Vec<_>>()
+                .join(" · "),
+        );
     }
-    if today.reported_augment_subagent_cost_usd.is_some()
-        || week.reported_augment_subagent_cost_usd.is_some()
-    {
-        lines.push(format!(
-            "Augment reported subagent USD {} / {}",
-            usd(today.reported_augment_subagent_cost_usd),
-            usd(week.reported_augment_subagent_cost_usd)
-        ));
-    }
+
     if let Some(model) = report.top_model_today {
         lines.push(format!(
             "Top model today · {} ({})",

@@ -156,7 +156,7 @@ tokens with names breaking ties.
 | --- | --- |
 | `schema_version` | Output schema version, currently `1`. |
 | `activity_window`, `activity_status` | `retained_ring` and one of `available`, `partial` (older entries overwritten or collection bounds reached), `empty`, or `missing`. |
-| `oldest_event_unix_seconds`, `newest_event_unix_seconds` | Timestamps of observed events, or `null` when unavailable. |
+| `oldest_event_unix_seconds`, `newest_event_unix_seconds` | Timestamps of retained events, including calls with zero estimated savings, or `null` when unavailable. |
 | `project_filter`, `estimated_tokens_saved` | Optional filter and summed estimate for its scope, before truncation. |
 | `projects`, `tools` | Rows with `name` and `estimated_tokens_saved`. `project_count` and `tool_count` give the row counts before truncation. |
 | `accounting` | `today_utc` and `rolling_7_days` windows with Unix second boundaries, estimated USD, reported provider USD, Droid credits, and Copilot nano-AIU. Also includes source coverage, lifetime estimated savings, top model, and efficiency. Unavailable metrics are `null`, including `accounting` when the ledger cannot be opened. |

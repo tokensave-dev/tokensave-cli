@@ -42,7 +42,7 @@ pub struct CostCache {
     #[doc(hidden)]
     pub refreshed_at: Option<u64>,
     #[doc(hidden)]
-    pub accounting_costs_present: [bool; 2],
+    pub estimated_costs: [Option<f64>; 2],
     #[doc(hidden)]
     pub savings_present: bool,
     #[doc(hidden)]
@@ -77,7 +77,7 @@ impl CostCache {
             augment_state: CoverageState::Absent,
             coverage: Vec::new(),
             refreshed_at: None,
-            accounting_costs_present: [false; 2],
+            estimated_costs: [None; 2],
             savings_present: false,
             reported_pi_costs: [None; 2],
             last_refresh: Instant::now()
@@ -267,11 +267,6 @@ pub(super) async fn refresh_cost_cache_from_home(
     let today_start = now_epoch - (now_epoch % SECONDS_PER_DAY);
     let week_start = now_epoch.saturating_sub(DAYS_PER_WEEK * SECONDS_PER_DAY);
 
-    let today_cost = gdb.total_cost_since(today_start).await;
-    let week_cost = gdb.total_cost_since(week_start).await;
-    cache.today_cost = today_cost.unwrap_or_default();
-    cache.week_cost = week_cost.unwrap_or_default();
-
     let saved = gdb.global_tokens_saved().await;
     cache.savings_present = saved.is_some();
     cache.tokens_saved = saved.unwrap_or_default();
@@ -295,18 +290,23 @@ pub(super) async fn refresh_cost_cache_from_home(
     }
 
     let week_agents = gdb.cost_by_agent_since(week_start).await;
-    // The total-cost query coalesces an empty window to zero. A zero sum
-    // alone cannot establish that the ledger had any priced usage.
-    cache.accounting_costs_present = [
-        today_cost.is_some()
-            && today_agents.iter().any(|agent| {
-                !matches!(agent.agent.as_str(), "augment" | "pi") && agent.cost_usd > 0.0
-            }),
-        week_cost.is_some()
-            && week_agents.iter().any(|agent| {
-                !matches!(agent.agent.as_str(), "augment" | "pi") && agent.cost_usd > 0.0
-            }),
-    ];
+    let estimated_cost = |agents: &[crate::global_db::AgentCostSummary]| {
+        let estimated = agents
+            .iter()
+            .filter(|summary| !matches!(summary.agent.as_str(), "augment" | "pi"));
+        estimated
+            .clone()
+            .any(|summary| summary.cost_usd > 0.0)
+            .then(|| {
+                estimated
+                    .map(|summary| summary.cost_usd)
+                    .sum::<f64>()
+                    .max(0.0)
+            })
+    };
+    cache.estimated_costs = [estimated_cost(&today_agents), estimated_cost(&week_agents)];
+    cache.today_cost = today_agents.iter().map(|summary| summary.cost_usd).sum();
+    cache.week_cost = week_agents.iter().map(|summary| summary.cost_usd).sum();
     cache.reported_pi_costs = [today_agents.as_slice(), week_agents.as_slice()].map(|agents| {
         agents
             .iter()
@@ -505,9 +505,19 @@ mod tests {
             credits: None,
         };
         assert!(db.insert_turn(&turn).await);
+        let pi_turn = CostTurn {
+            message_id: "pi-usage".into(),
+            agent: "pi".into(),
+            cost_usd: 8.0,
+            ..turn
+        };
+        assert!(db.insert_turn(&pi_turn).await);
         let mut cache = CostCache::new();
         refresh_cost_cache_from_home(&mut cache, &db, dir.path(), 1).await;
         assert_eq!(cache.top_model, "model");
+        let report = cache.report().unwrap();
+        assert_eq!(report.today_utc.estimated_cost_usd, Some(1.0));
+        assert_eq!(report.today_utc.reported_pi_cost_usd, Some(8.0));
         refresh_cost_cache_from_home(&mut cache, &db, dir.path(), 86_400).await;
         assert_eq!(cache.top_model, "");
         assert_eq!(cache.top_model_cost, 0.0);

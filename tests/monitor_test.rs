@@ -782,6 +782,36 @@ fn monitor_json_describes_missing_activity() {
     assert_eq!(snapshot["tool_count"], 0);
 }
 
+#[test]
+fn monitor_json_retains_zero_savings_event_metadata() {
+    let home = TempDir::new().unwrap();
+    let dir = home.path().join(".tokensave");
+    write(
+        &dir,
+        &home.path().join("alpha"),
+        "tokensave",
+        "tokensave_context",
+        0,
+        500,
+    );
+    let timestamp = reader(&dir).entry(0).unwrap().timestamp;
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tokensave"))
+        .args(["monitor", "--json"])
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .current_dir(home.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let snapshot: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(snapshot["activity_status"], "available");
+    assert_eq!(snapshot["oldest_event_unix_seconds"], timestamp);
+    assert_eq!(snapshot["newest_event_unix_seconds"], timestamp);
+    assert_eq!(snapshot["estimated_tokens_saved"], 0);
+    assert_eq!(snapshot["project_count"], 0);
+    assert_eq!(snapshot["tool_count"], 0);
+}
+
 #[cfg(feature = "tui")]
 mod ratatui_widget_tests {
     use super::*;
@@ -843,14 +873,16 @@ mod ratatui_widget_tests {
             today_augment_cost: 0.63,
             week_augment_cost: 1.0,
             augment_state: CoverageState::Partial,
-            coverage: vec![tokensave::accounting::parser::SourceCoverage {
-                agent: "augment",
-                state: CoverageState::Partial,
-                sessions: 1,
-            }],
+            coverage: ["augment", "claude", "codex", "copilot", "droid", "pi"]
+                .map(|agent| tokensave::accounting::parser::SourceCoverage {
+                    agent,
+                    state: CoverageState::Partial,
+                    sessions: 1,
+                })
+                .into(),
             tokens_saved: 1_000,
             savings_present: true,
-            accounting_costs_present: [true, true],
+            estimated_costs: [Some(3.0), Some(299.0)],
             refreshed_at: Some(1_700_000_000),
             ..base_cache()
         };
@@ -881,6 +913,13 @@ mod ratatui_widget_tests {
                 );
             }
         }
+        terminal.backend_mut().resize(44, 24);
+        let screen = draw(&mut terminal, &mut dashboard, &state, &cache);
+        assert!(screen.contains("Pi reported USD $1.00 / $1.00"), "{screen}");
+        assert!(
+            screen.contains("Augment subagent USD $0.63 / $1.00"),
+            "{screen}"
+        );
         for (width, height) in [(34, 10), (24, 3), (16, 1), (0, 0)] {
             terminal.backend_mut().resize(width, height);
             draw(&mut terminal, &mut dashboard, &state, &cache);

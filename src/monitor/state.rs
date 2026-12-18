@@ -79,8 +79,6 @@ pub struct LogRow {
 pub struct MonitorState {
     pub(super) projects: BTreeMap<String, BTreeMap<String, u64>>,
     recent_updates: Vec<(String, String)>,
-    pub(super) first_event_at: Option<u64>,
-    pub(super) last_event_at: Option<u64>,
     pub(super) incomplete: bool,
     scroll_offset: usize,
     viewport_lines: usize,
@@ -98,8 +96,6 @@ impl MonitorState {
         Self {
             projects: BTreeMap::new(),
             recent_updates: Vec::with_capacity(MAX_RECENT_UPDATES),
-            first_event_at: None,
-            last_event_at: None,
             incomplete: false,
             scroll_offset: 0,
             viewport_lines: INITIAL_VIEWPORT_LINES,
@@ -160,16 +156,6 @@ impl MonitorState {
         }
         let total = tools.entry(entry.tool_name.clone()).or_default();
         *total = total.saturating_add(entry.delta);
-        if entry.timestamp > 0 {
-            self.first_event_at = Some(
-                self.first_event_at
-                    .map_or(entry.timestamp, |at| at.min(entry.timestamp)),
-            );
-            self.last_event_at = Some(
-                self.last_event_at
-                    .map_or(entry.timestamp, |at| at.max(entry.timestamp)),
-            );
-        }
         push_recent_update(&mut self.recent_updates, &entry.project, &entry.tool_name);
         true
     }
@@ -201,8 +187,6 @@ impl MonitorState {
                     || !self.recent_updates.is_empty()
                     || self.scroll_offset != 0;
                 self.projects.clear();
-                self.first_event_at = None;
-                self.last_event_at = None;
                 self.incomplete = false;
                 self.recent_updates.clear();
                 self.scroll_offset = 0;

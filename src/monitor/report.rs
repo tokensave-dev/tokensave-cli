@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use super::constants::{DAYS_PER_WEEK, SECONDS_PER_DAY};
 use super::cost::{collect_cost, CostCache};
-use super::{MmapReader, MonitorState};
+use super::{MmapReader, MonitorEntry, MonitorState};
 use crate::accounting::parser::{CoverageState, SourceCoverage};
 
 #[derive(Serialize)]
@@ -102,12 +102,7 @@ impl CostCache {
             today_utc: AccountingWindow {
                 start_unix_seconds: now - now % SECONDS_PER_DAY,
                 end_unix_seconds: now,
-                estimated_cost_usd: self.accounting_costs_present[0].then(|| {
-                    (self.today_cost
-                        - self.today_augment_cost
-                        - self.reported_pi_costs[0].unwrap_or_default())
-                    .max(0.0)
-                }),
+                estimated_cost_usd: self.estimated_costs[0],
                 reported_pi_cost_usd: self.reported_pi_costs[0],
                 reported_augment_subagent_cost_usd: (augment_present
                     && self.today_augment_cost > 0.0)
@@ -118,12 +113,7 @@ impl CostCache {
             rolling_7_days: AccountingWindow {
                 start_unix_seconds: now.saturating_sub(DAYS_PER_WEEK * SECONDS_PER_DAY),
                 end_unix_seconds: now,
-                estimated_cost_usd: self.accounting_costs_present[1].then(|| {
-                    (self.week_cost
-                        - self.week_augment_cost
-                        - self.reported_pi_costs[1].unwrap_or_default())
-                    .max(0.0)
-                }),
+                estimated_cost_usd: self.estimated_costs[1],
                 reported_pi_cost_usd: self.reported_pi_costs[1],
                 reported_augment_subagent_cost_usd: (augment_present
                     && self.week_augment_cost > 0.0)
@@ -161,11 +151,16 @@ struct MonitorSnapshot<'a> {
 
 fn snapshot<'a>(
     state: &'a MonitorState,
-    available: bool,
+    entries: Option<&[MonitorEntry]>,
     cost: &'a CostCache,
     project: Option<&'a str>,
     limit: usize,
 ) -> MonitorSnapshot<'a> {
+    let timestamps = entries
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.timestamp)
+        .filter(|&timestamp| timestamp > 0);
     let projects: Vec<_> = state
         .project_rows()
         .into_iter()
@@ -177,17 +172,17 @@ fn snapshot<'a>(
     MonitorSnapshot {
         schema_version: 1,
         activity_window: "retained_ring",
-        activity_status: if !available {
+        activity_status: if entries.is_none() {
             "missing"
         } else if state.incomplete {
             "partial"
-        } else if state.projects.is_empty() {
+        } else if entries.is_some_and(<[MonitorEntry]>::is_empty) {
             "empty"
         } else {
             "available"
         },
-        oldest_event_unix_seconds: state.first_event_at,
-        newest_event_unix_seconds: state.last_event_at,
+        oldest_event_unix_seconds: timestamps.clone().min(),
+        newest_event_unix_seconds: timestamps.max(),
         project_filter: project,
         estimated_tokens_saved: total_tokens(&projects),
         project_count: projects.len(),
@@ -201,21 +196,28 @@ fn snapshot<'a>(
 /// Write one bounded snapshot of local monitor telemetry without taking the UI lock.
 pub async fn write_snapshot(project: Option<&str>, limit: u16) -> io::Result<()> {
     let mut state = MonitorState::new();
-    let available = match MmapReader::open() {
+    let entries = match MmapReader::open() {
         Ok(reader) => {
-            let (entries, index) = reader.collect_initial_entries();
+            let mut index = 0;
+            let entries = reader.collect_new_entries(&mut index);
             state.incomplete = index > reader.capacity() as u64;
             state.ingest_initial(&entries);
-            true
+            Some(entries)
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
     let cost = collect_cost().await;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer(
         &mut stdout,
-        &snapshot(&state, available, &cost, project, usize::from(limit)),
+        &snapshot(
+            &state,
+            entries.as_deref(),
+            &cost,
+            project,
+            usize::from(limit),
+        ),
     )?;
     stdout.write_all(b"\n")
 }
