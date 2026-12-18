@@ -194,7 +194,7 @@ concurrency, filesystem state or callbacks also need a soundness review. It
 covers panic and unwind safety, trait implementations that do not keep their
 promises, and process-wide OS state such as environment variables, signals,
 mapped files and `process::exit`. The checks are listed in
-[AGENTS.md](AGENTS.md#rust-memory-safety-and-soundness-review), and the current
+[memory safety guidance](docs/agent-guidance/engineering.md#rust-memory-safety-and-soundness-review), and the current
 `unsafe` inventory and findings are in
 [docs/MEMORY-SAFETY-AUDIT.md](docs/MEMORY-SAFETY-AUDIT.md).
 

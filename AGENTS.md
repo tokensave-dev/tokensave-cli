@@ -2,6 +2,28 @@
 
 This file provides guidance to the agent when working with code in this repository.
 
+## Task-specific guidance
+
+Before planning or editing, read the files that match the task. For work
+that spans multiple rows, read every applicable file. Before editing agent
+guidance, inspect all the topic files. All files are local to this checkout.
+
+- [Issue label policy](#organization-wide-github-issue-label-colors) for creating or labeling issues.
+- [Documentation](docs/agent-guidance/documentation.md) for Documentation, README, wiki, diagrams, or beta announcements.
+- [Engineering](docs/agent-guidance/engineering.md) for Rust design or review, configuration, SQL, database compatibility, or safety.
+- [Development](docs/agent-guidance/development.md) for Implementation, local setup, architecture, testing, or diagnosing runtime and CI behavior.
+- [Features](docs/agent-guidance/features.md) for Graphify export, periodic integrity checks, or SCIP comparison.
+- [Github](docs/agent-guidance/github.md) for Issue, pull request, merge status, or handoff work.
+
+## Assistant-specific entry points
+
+`AGENTS.md` is the entry point for agent guidance. Assistants that do not read
+it by default load it through thin pointer files: `CLAUDE.md` (Claude Code,
+via `@AGENTS.md`), `GEMINI.md` (Gemini CLI), `.github/copilot-instructions.md`
+(GitHub Copilot) and `.cursor/rules/agents.mdc` (Cursor). Keep those files as
+pointers only: put guidance in this file or the applicable topic file. Keep the
+same pointer files on `main` and `beta`.
+
 ## Fork-specific branch workflow
 
 - Create new work branches in the user's fork rather than in the upstream
@@ -58,119 +80,6 @@ difference is an intentional exception to the README consistency rule below.
 Preserve it when synchronizing branches; do not port the beta logo header to
 other branches.
 
-## Graphs and diagrams
-
-Every graph and diagram created or updated for repository documentation MUST
-use Mermaid. Embed Mermaid source in fenced `mermaid` code blocks in Markdown
-so GitHub can render it and contributors can edit it directly.
-
-## Star history
-
-The README star-history chart must always represent
-`tokensave-dev/tokensave-cli` (formerly `tokensave-dev/tokensave`), including
-on branches and in forks (#1036).
-Keep its data source and any associated links tied to that repository; never
-replace its history with a fork's stars. Keep chart regeneration restricted to
-the upstream repository, and verify the configuration and generated assets
-when changing the chart or its workflow. Preserve the daily/manual schedule and
-avoid star-triggered runs unless a deliberate change is made (see #265).
-The workflow (`.github/workflows/star-history.yml`) runs from `main`,
-validates both SVGs and publishes them to the `star-history-assets` branch
-only when the star data changed; a failed run leaves the published charts
-untouched. Both README versions load the charts from that branch through
-`https://raw.githubusercontent.com/tokensave-dev/tokensave-cli/star-history-assets/`.
-A manual run with `publish` off renders and validates without publishing.
-Keep this shared rule aligned between `main` and `beta`.
-
-## README consistency and installation
-
-Keep `README.md` synchronized between `main` and `beta`. Installation
-instructions are the only permitted branch-specific difference in README
-content; keep all other content the same.
-Record this rule identically in both branches' `AGENTS.md` files.
-
-- On `main`, preserve the stable installation guide: Homebrew
-  (`brew install aovestdipaperino/tap/tokensave`), crates.io
-  (`cargo install tokensave`), `cargo binstall tokensave`, Windows Scoop
-  (add `https://github.com/aovestdipaperino/scoop-bucket` as the `tokensave`
-  bucket, then `scoop install tokensave`), and prebuilt binaries from the
-  latest release added to `PATH`. Retain the Cargo medium/lite variants and
-  the documented release archive table.
-- On `beta`, preserve installation directly from the beta branch:
-  `cargo install --git https://github.com/aovestdipaperino/tokensave.git --branch beta --locked --force`.
-  Retain the alternative of cloning `beta` and running
-  `cargo build --release --locked` with the pinned toolchain, then adding
-  the resulting binary to `PATH`, plus the source-based medium/lite variants.
-  Keep the explanation that Homebrew, Scoop, crates.io, cargo-binstall, and
-  published release binaries install stable releases; no prebuilt beta
-  archives are published. Preserve the schema-migration/full-reindex notice,
-  disposable-checkout advice, and link to the main guide for returning
-  to stable.
-- Preserve these installation differences when merging or synchronizing the
-  branches.
-
-## Beta announcement
-
-`README.md` carries no beta announcement. The beta is described in the
-"Trying the beta" section of `docs/guide/INSTALLATION.md` on `main`, which
-also shows the explicit beta installation command. Keep that section current
-with the new release features available on `beta`: when adding or changing
-beta features, update its highlights and links, and describe only features
-already available on the beta branch. When those features reach a stable
-release, revise or remove the section so it continues to describe what is
-available in beta beyond stable. Keep the installation instructions accurate
-and link to the beta changelog for details.
-
-## Documentation and GitHub Wiki
-
-User documentation is published both as Markdown in `docs/guide/` and as the
-[GitHub Wiki](https://github.com/aovestdipaperino/tokensave/wiki), and the two
-MUST stay aligned. `docs/guide/` is the single source:
-`.github/workflows/wiki.yml` regenerates the whole wiki from it with
-`scripts/wiki/sync_wiki.py` on every relevant push to `main`. Never edit the
-wiki directly, and never copy wiki content back by hand; direct wiki edits are
-overwritten.
-
-- Keep `README.md` a concise entry point: what tokensave is, the installation
-  guide required above, the quick start, and the documentation table linking
-  into `docs/guide/`. Put detailed explanations in the matching guide page.
-- When a change adds, removes, or changes user-visible behavior (a command,
-  flag, MCP tool, configuration field, environment variable, supported agent,
-  language, or default), update the affected `docs/guide/` pages, and the
-  README if it mentions the behavior, in the same change. A pull request that
-  changes such behavior without the matching documentation update is
-  incomplete.
-- The rule also covers behavior that reaches users through a dependency
-  update, such as a new exact `tokensave-core` or `tokensave-mcp` version.
-  Read that release's changelog and document each user-visible change it
-  brings (for example a new MCP tool, argument, schema shape or default) in
-  the same change as the version update.
-- Before finishing, review the diff and the changelog entries for
-  user-visible changes. In the pull request description, list the guide pages
-  updated, or state that none was needed and why. On `main`, only a change
-  to `docs/guide/` regenerates the wiki, so a missed update also leaves the
-  wiki out of date.
-- Describe each topic on one guide page and link to it elsewhere. The
-  installation commands are the one intended duplicate: keep
-  `docs/guide/INSTALLATION.md` consistent with the README installation guide
-  and the branch-specific installation rules above. The README keeps only the
-  common methods; less common ones, such as installing from upstream
-  `main`, live only in `docs/guide/INSTALLATION.md` and are linked from the
-  README.
-- New guide pages use uppercase, hyphenated file names, a single `# Title`
-  (the wiki page is named after it), and an entry in both the `wiki-sidebar`
-  list in `docs/guide/README.md` and the README documentation table.
-- Before finishing, run `python3 scripts/wiki/sync_wiki.py check` and
-  `python3 -m unittest discover -s scripts/wiki`, and report the results.
-- The wiki describes `main` (stable) only. On `beta`, `docs/guide/` describes
-  beta behavior and is not published; keep its page structure the same as on
-  `main` so the branches can be synchronized like `README.md`.
-- Design notes, evaluations, and reports remain in `docs/` outside
-  `docs/guide/` and are not published to the wiki.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md#documentation) for the contributor-facing
-version of these rules.
-
 ## Contributing
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) when changing this repository, including
@@ -187,119 +96,6 @@ Follow the [issue author credit rules](CONTRIBUTING.md#crediting-issue-authors):
 when a PR implements an issue someone else proposed or substantially specified, add
 a `Co-authored-by:` trailer with their GitHub noreply address for each such person,
 and name them in the PR description.
-
-## Rust memory safety and soundness review
-
-Apply these checks to changes that involve `unsafe` code, native dependencies
-(libSQL, tree-sitter grammars, `memmap2`), platform APIs, concurrency,
-filesystem state or callbacks. They add to the memory and resource rules in
-CONTRIBUTING.md and do not replace or relax any existing rule.
-[docs/MEMORY-SAFETY-AUDIT.md](docs/MEMORY-SAFETY-AUDIT.md) records the current
-inventory and findings (#947). Update it when a change adds, removes or
-re-justifies an `unsafe` site.
-
-- **Panic and unwind safety:** Do not assume a safe operation cannot panic.
-  While an unsafe invariant holds or state is partially initialized, check
-  every `Drop`, `Clone`, comparison, allocation, iterator and callback that
-  runs. Unwinding must preserve memory safety and ownership, so use guards or
-  rollback where needed. `catch_unwind` is not a substitute for soundness, and
-  this rule does not relax any existing restriction on its use.
-- **Adversarial trait implementations:** Do not assume a safe implementation
-  of `AsRef`, `Borrow`, `Deref`, `Clone`, `Ord` or an iterator trait returns
-  stable, consistent or repeatable results, unless that guarantee is
-  established. Validate or keep a value before using it as an unchecked index,
-  length, pointer or allocation size. A safe API must stay sound when given an
-  unusual but safe implementation.
-- **OS, process state and FFI:** Do not assume that environment variables,
-  signal handlers, file descriptors and handles, paths, mapped memory or other
-  process-wide OS state stay unchanged across concurrent activity or native
-  calls. At FFI boundaries, check lifetime, ownership, synchronization and the
-  platform contract. Library code must not call `std::env::set_var` or
-  `remove_var`. Pass a child's environment with `Command::env`. A test that
-  mutates the environment needs its own `[[test]]` target. If that target has
-  more than one test, it must also hold a lock for the whole duration of the
-  change. Call `process::exit` only from the main thread, and never from a
-  `Drop` or a thread-local access.
-- **Verification and reporting:** For a relevant change, test error and panic
-  paths and adversarial inputs. Use supported tools where they apply, such as
-  Miri, sanitizers, Clippy and `cargo audit`, and report the actual results
-  and limits in the PR. Separate confirmed, reachable defects from speculative
-  or non-applicable upstream reports. Do not claim soundness or exploitability
-  without evidence.
-
-Background: [Memory Safety Bugs in Rust Standard Library](https://forge-blog.github.io/posts/rust-std-memory-safety/)
-(Microsoft FORGE Lab).
-
-## Issue closure verification and merged-result summaries
-
-Before closing an issue, and only with the explicit permission required above,
-the agent MUST:
-
-- Identify the linked pull requests and check their current state on GitHub.
-  Distinguish open, closed without merging, and merged PRs; a closed PR is not
-  evidence that its changes were merged.
-- For each merged PR, post a summary on the issue listing the new improvements.
-  Link the PR and merge commit, identify the actual destination branch, and
-  record validation results, limitations, and remaining work. Do not infer that
-  a release was published merely because a PR merged.
-- For open or closed-but-unmerged PRs, state their actual status and do not
-  describe their changes as merged or delivered to the destination branch.
-  If no related PR exists, record that rather than inventing a merge status.
-
-Perform this verification and publish the applicable summary before closing the
-issue. For multiple related PRs, distinguish merged work from pending or
-unmerged work. If a PR merges after the issue was closed, update the issue with
-the merged improvements and actual destination branch.
-
-## Summaries for related implementations
-
-When a topic spans multiple implementations or related pull requests, the
-agent MUST write and maintain a consolidated summary. Include each change's
-scope, linked issues/PRs, implementation and merge status, dependencies,
-validation results and limitations, and any remaining work. Update the summary
-as related changes are added or their status changes, and link it in the final
-handoff. Use an existing parent/tracking issue when available; a repository
-summary document may hold the detailed record. Do not describe published but
-unmerged work as merged, or benchmark candidates as completed implementations.
-
-## SQL query inventory
-
-Keep [docs/QUERY-REPORT.md](docs/QUERY-REPORT.md) synchronized with every SQL
-query added, changed, moved, or removed in the report's documented scope, in the
-same change as the source modification. This includes SQL templates, shared
-fragments, dynamic builders, parameter bindings, migrations, triggers, and
-database maintenance statements.
-
-Update the affected SQL entries and construction/binding context, source links,
-and inventory counts. Add entries for new queries and remove obsolete entries;
-keep existing query IDs stable and assign unused IDs to new entries. If query
-coverage changes, update the report's scope and limitations. Before finishing,
-review the source diff for SQL changes and verify that each is reflected in the
-report. Git history records the changes; the report describes the current source.
-
-## Keep beta query debugging available
-
-All beta builds MUST keep the supported query debugging and testing methods
-available on demand: CLI tool replay (`tokensave tool`), SQL tracing and
-`EXPLAIN QUERY PLAN` through the global `debug_sql` / `debug_sql_explain`
-settings (`tokensave config debug-sql`), MCP handler timings
-(`tokensave serve --timings`), and sync diagnostics (`tokensave sync --doctor`
-and `--verbose`). Do not remove these methods, compile them out of beta builds,
-or require a custom binary to use them. Keep SQL debugging off by default and
-preserve runtime activation through global settings; restart existing MCP
-servers after changing those settings.
-
-Keep the regression tests and documented reproduction commands usable as beta
-evolves. Changes to these paths MUST preserve parameter redaction, bounded
-diagnostic output, unchanged CLI/MCP stdout, and application results when
-diagnostics fail. Run the relevant SQL wrapper, settings, and CLI/MCP tests
-(`cargo test --lib db::debug_sql::tests`,
-`cargo test --lib user_config::tests::sql_debug_`, and
-`cargo test --test integration sql_debug_cli_test::`). For real-project
-init/sync checks, use a disposable snapshot and private home so the user's
-index and global settings are preserved. Maintain the coverage and timing
-limitations in [the SQL debugging guide](docs/USER-GUIDE.md#sql-debugging-beta).
-Refs #789; the initial implementation is PR #790, targeting beta only.
 
 ## Build, lint, and test
 
@@ -343,70 +139,58 @@ portable string formats, and documented path-syntax test fixtures.
 - MCP test-matrix probe: `cargo build --release --bin tokensave && python3 scripts/mcp_probe/probe.py && python3 scripts/mcp_probe/build_matrix.py > matrix.md`. `scripts/mcp_probe/repos.toml` lists target repos (override with `TOKENSAVE_PROBE_REPOS`).
 - `tokensave bench` is a separate CLI benchmark (fixed query set, retrieval-savings report).
 
-## Experimental Graphify export (main candidate)
+<!-- BEGIN tokensave-org agent policy -->
 
-- Optional external-reader validation: `python3 scripts/graphify/run.py --help`.
-  Follow `scripts/graphify/README.md` for pinned offline prerequisites and the
-  limits of its fixture timings. This command requires the candidate files.
+## TokenSave organization policies
 
-- `tokensave graphify-export` reads one selected indexed source file without
-  automatic sync or migrations. Keep its source, field, node, edge, output and
-  lock-wait bounds; retain read-only startup and no-clobber publication.
-- Run `cargo test --test integration graphify_export_test::` for focused checks.
-  See [the pinned contract](docs/graphify/README.md). This candidate guidance is
-  branch-specific until the implementation is merged; do not copy commands to
-  branches that lack the implementation.
+Keep these policies locally available in each participating repository.
+Apply repository-specific rules alongside these shared rules. When both
+cover the same operation, follow the stricter rule. If they cannot both be
+followed, ask the maintainer to resolve the conflict before acting.
 
-## Architecture
+### Repository ownership
 
-Pipeline: source files → tree-sitter parse → language extractors → nodes/edges/unresolved refs → reference resolver → SQLite (libSQL) graph → graph queries → CLI + MCP server.
+- The engine and its public API belong in `tokensave-core`. The shared MCP
+  server and hook behavior belong in `tokensave-mcp`. The CLI and standalone
+  integrations belong in `tokensave-cli` and `tokensave-plugins`, respectively.
+- Benchmarks and recorded measurements belong in `tokensave-benchmarks`.
+  Follow the repository's rules for cross-repository issues, releases, and
+  upstream dependencies.
 
-- `src/main.rs` is the CLI + MCP entry point; `src/lib.rs` is the crate root (module declarations + lint config); `src/tokensave/mod.rs` is the `TokenSave` facade that orchestrates indexing/querying/syncing.
-- `src/extraction/` — one extractor per language, registered behind feature flags (`lite` always compiled; `medium`; `full` default; `lang-*` flags).
-- `src/db/` — SQLite persistence: connection, sequential migrations (`PRAGMA user_version`), query methods.
-- `src/resolution/` — cross-file reference resolution (resolver, touched-set tracking, variants).
-- `src/graph/` — higher-level algorithms: traversal, queries, SCC/cycles, imports, health.
-- `src/context/` — AI-ready context assembly (builder, formatter, ranking, read modes).
-- `src/mcp/` — stdio JSON-RPC server, tool definitions, handlers, transport.
-- `src/agents/` — agent integrations (Claude, Codex, Cursor, etc.) and git hooks.
-- `src/sync.rs` — incremental sync (content hashing, stale/new/removed detection).
-- `src/bench.rs` — `tokensave bench` harness.
-- `build.rs` compiles vendored grammars (WGSL, ActionScript, GDScript) only when their feature is enabled.
+### Contribution workflow
 
-## Database channel compatibility
+- Keep changes focused, use Conventional Commits, and follow the destination
+  repository's branch, pull request, and release rules.
+- Review existing issues and changes before opening new ones. Record relevant
+  checks and their results in the pull request.
 
-- Creation origin uses SQLite `application_id` (`0` = legacy/unknown,
-  `0x54535354` = stable, `0x54534254` = beta); it is independent of
-  `user_version` and must never be silently relabeled on migration or open.
-- Validate origin and supported schema before write pragmas or migrations.
-  Compatibility refusals must bypass crash recovery and forced rebuilds.
-- Stable state paths stay unchanged. Prerelease builds use `.tokensave/beta/`
-  for project state and the global database. Use `get_tokensave_dir` for
-  project paths; global user settings remain shared. See
-  [docs/DATABASE-COMPATIBILITY.md](docs/DATABASE-COMPATIBILITY.md).
+### Organization-wide GitHub issue label colors
 
-## Setup and environment
+When creating, applying or maintaining issue labels in any `tokensave-dev`
+repository, use the same label names and colors throughout the organization.
 
-- Rust 1.99.0 pinned via `rust-toolchain.toml`.
-- `.cargo/config.toml` sets `CFLAGS`/`CXXFLAGS=-DNDEBUG` (disable C/C++ assertions in vendored grammars), isolates `core.hooksPath` for tests that create real git repos, and reserves an 8 MB main-thread stack on Windows MSVC.
-- Env-var policy: tokensave-owned variables must start with `TOKENSAVE_`; enforced by `tests/env_var_namespace_test.rs`. External (OS/Cargo/git/agent) vars need an explicit allowlist rationale. Never print env-var values (some carry auth material).
-- `TOKENSAVE_WORKER_TOKEN` — auth for the hidden `extract-worker` subcommand (256-bit token, also required as first 32 bytes on stdin). Direct invocation fails. `TOKENSAVE_DISABLE_SUBPROCESS=1` opts out of the worker pool.
-- `TOKENSAVE_DISABLE_GREP_HOOK=1` — opt out of the Claude PreToolUse grep guardrail (useful for headless/subagent dispatch).
-- `TOKENSAVE_AUTO_TRACK` — per-run override of the `auto_track` config field (truthy values enable; `0`/`false`/`no`/`off`/empty disable).
-- `TOKENSAVE_HOOK_DEBUG` — makes the `post-checkout` hook and `branch add --if-enabled` explain skipped actions on stderr and in `.tokensave/hook-debug.log` (initialized projects only; restarts at 256 KiB). Off by default so hooks stay quiet.
-- `TOKENSAVE_AUTO_INIT` — per-run override of the user-level `auto_init` setting in `~/.tokensave/config.toml` (same parsing as `TOKENSAVE_AUTO_TRACK`).
-- Bench vars: `TOKENSAVE_BENCH_REPOS_DIR` (required), `TOKENSAVE_BENCH_REPOS`, `TOKENSAVE_BENCH_SKIP_CLONE`; probe: `TOKENSAVE_PROBE_REPOS`.
+| Canonical label | Color (hex) | Meaning |
+| --- | --- | --- |
+| `P0-critical` | `#8B0000` | Critical, release-blocking or urgent |
+| `P1-high` | `#B60205` | High priority |
+| `P2-medium` | `#FBCA04` | Medium priority |
+| `P3-low` | `#0E8A16` | Low priority |
+| `pending-verification` | `#BFD4F2` | Awaiting reporter feedback or reproduction |
 
-## Gotchas and workflow quirks
+- Apply one canonical priority label to each open issue based on evidence,
+  impact and urgency. Keep type and topic labels (such as `bug`,
+  `enhancement`, `performance`, `database` and `testing`) separate.
+- Check existing label names and hex colors before applying or creating them.
+  If a shared label is missing, create it with its standardized color instead
+  of allowing GitHub to create a gray label implicitly. If its color differs,
+  correct the existing label in place; preserve descriptions and assignments.
+- Treat `P0` and `priority: medium` as legacy names: if present, use the matching
+  P0 and P2 colors respectively. Prefer the canonical names for new work.
+- For other shared labels, match the existing `tokensave-cli` label of the
+  same name. Preserve repository-specific labels, existing issue status and
+  unrelated metadata. Never delete or rename labels solely to change a color.
+- If the integration cannot edit label definitions, report the discrepancy
+  and request an authorized GitHub CLI/API or UI action rather than marking it
+  as fixed.
 
-- **Vendored libsql patch (#367).** `vendor/libsql` is a copy of libsql 0.9.30 with a one-line fix for a double-close use-after-free (intermittent `STATUS_ACCESS_VIOLATION` on Windows). `tests/vendored_libsql_test.rs` fails if the patch and vendored copy drift. `cargo package` strips `[patch.crates-io]` and excludes `vendor/libsql`, so those tests pass trivially in a published crate. Delete the patch + vendor copy together once upstream ships the fix.
-- **tree-sitter-dart is forced to 0.2** via a direct dependency because 0.1 fails to wrap top-level declarations, breaking the Dart extractor.
-- **Versioning is not SemVer.** Patch/minor/major encode required maintenance: patch = no action, minor = silent reinstall of agent integrations, major = reinstall + forced full reindex. The DB schema has its own version (`LATEST_VERSION` in `src/db/migrations.rs`, stored in `PRAGMA user_version`); reindex detection is schema-driven, not release-version-driven. See `TOKENSAVE-VERSIONING.md`.
-- **CHANGELOG.md is huge (~500 KB).** The release workflow extracts the `## [<version>]` block; run `scripts/prepare-release.py` before a release to promote `[Unreleased]` content into it (idempotent).
-- **CI disk-space flake.** The Linux runner ships ~10 GB free; the ~713 MB cache restore plus the cargo target dir (34 tree-sitter parsers) can exceed it, so CI frees disk space first.
-- **No daemon / file watcher.** Since 6.1.1 the design is on-demand staleness: every MCP tool call checks for stale files (30 s cooldown), and the server runs a catch-up sync on connect. CLI-only workflows rely on git hooks (`scripts/post-commit`, `scripts/post-checkout`) to keep the index fresh.
-- **`init` vs `sync`.** `sync <path>` only updates already-initialized projects. A pathless `sync` (what the `post-commit`/`post-merge` hooks run) and `serve` initialize an uninitialized git repository top level when the user-level `auto_init` setting allows it (default on, #876); the gate and its guards (temp dir, `$HOME`, bare/subdirectory, `max_auto_sync_files`) live in `src/auto_init.rs`. Repositories under the system temp dir are always skipped, so tests that expect the old behavior keep it; tests of auto-init give the child its own `TMPDIR`.
-- **Multi-agent work assumes git worktrees.** tokensave detects nested worktrees and serves the correct branch graph; changes accumulate independently and reconcile via merge/rebase.
-- **`codegraph` is a git submodule** (`codegraph/`), not part of the crate.
-- **`test-transport` feature** adds test-only JSON-RPC transport hooks in `src/mcp/`.
-- **Release workflow** builds per-platform binaries with `--locked` on the pinned toolchain and skips beta/prerelease tags. `release-beta.yml` is disabled: its jobs are gated on the `BETA_CHANNEL_ENABLED` repository variable (`vars`, because `env` is not available in a job-level `if:`), and beta installs from the `beta` branch.
+<!-- END tokensave-org agent policy -->
