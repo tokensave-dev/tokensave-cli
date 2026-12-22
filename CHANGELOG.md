@@ -9,6 +9,7 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 
 ### Changed
 
+- Ask contributors to evaluate MCP support before adding or substantially changing a command or capability, and explain any adapter-only behavior (Refs #1443).
 - The repository's stable default branch is now `main` instead of `master`; the guidance, the installation guide and the workflows on `beta` now name it. Install unreleased stable code with `--branch main`.
 
 ### Security
