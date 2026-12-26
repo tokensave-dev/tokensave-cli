@@ -1416,12 +1416,18 @@ async fn run(cli: Cli) -> tokensave::errors::Result<()> {
                 // Register project and read global total in one open.
                 // Subtract this project's count so "Global" means "all other projects".
                 let gdb = if tokensave::global_db::project_registration_enabled() {
-                    tokensave::global_db::GlobalDb::open().await
+                    if let Some(path) = tokensave::global_db::global_db_path() {
+                        tokensave::global_db::GlobalDb::open_at(&path)
+                            .await
+                            .map(|db| (db, path))
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
                 let global_tokens_saved = match &gdb {
-                    Some(db) => {
+                    Some((db, _)) => {
                         let project_savings = if let Some(saved) = measured_savings {
                             db.upsert(&project_path, saved).await;
                             saved
@@ -1494,8 +1500,8 @@ async fn run(cli: Cli) -> tokensave::errors::Result<()> {
                     }
                 });
                 // Ingest new session data so cost info is up-to-date.
-                let (droid_present, augment_present) = if let Some(ref db) = gdb {
-                    let stats = tokensave::accounting::parser::ingest(db).await;
+                let (droid_present, augment_present) = if let Some((db, path)) = &gdb {
+                    let stats = tokensave::accounting::parser::ingest_at(db, path).await;
                     let source_present = |agent| {
                         stats.coverage.iter().any(|coverage| {
                             coverage.agent == agent
@@ -1508,7 +1514,7 @@ async fn run(cli: Cli) -> tokensave::errors::Result<()> {
                 };
                 // Best-effort cost summary for the status header.
                 let cost_info = match &gdb {
-                    Some(db) => {
+                    Some((db, _)) => {
                         tokensave::accounting::metrics::quick_cost_summary_with_source_presence(
                             db,
                             tokens_saved,
@@ -2207,7 +2213,11 @@ async fn run(cli: Cli) -> tokensave::errors::Result<()> {
             // Refresh LiteLLM pricing if cache is older than 24h
             tokensave::accounting::pricing::refresh_if_stale();
 
-            let gdb = match tokensave::global_db::GlobalDb::open().await {
+            let Some(db_path) = tokensave::global_db::global_db_path() else {
+                eprintln!("Could not open global database.");
+                process::exit(1);
+            };
+            let gdb = match tokensave::global_db::GlobalDb::open_at(&db_path).await {
                 Some(db) => db,
                 None => {
                     eprintln!("Could not open global database.");
@@ -2216,7 +2226,7 @@ async fn run(cli: Cli) -> tokensave::errors::Result<()> {
             };
 
             // Ingest new session data before querying
-            let ingest_stats = tokensave::accounting::parser::ingest(&gdb).await;
+            let ingest_stats = tokensave::accounting::parser::ingest_at(&gdb, &db_path).await;
             let changed = ingest_stats.turns_inserted + ingest_stats.turns_updated;
             if changed > 0 {
                 eprintln!("Ingested or refreshed {} local accounting rows.", changed);
