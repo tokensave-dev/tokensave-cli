@@ -7,6 +7,10 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 
 ## [Unreleased]
 
+### Changed
+
+- Guide agents back to TokenSave after a targeted native fallback, and keep direct database inspection in the advanced troubleshooting guide. (Refs #1272)
+
 ## [8.0.0-rc.9] - 2026-12-27
 
 Ninth release candidate for 8.0.0, built on `tokensave-core` 0.1.12 and
