@@ -13,6 +13,12 @@ mod constants {
     pub(super) const PROJECT_DB_FILENAME: &str = "tokensave.db";
     pub(super) const GLOBAL_DB_FILENAME: &str = "global.db";
     pub(super) const VACUUM_CANDIDATE_BYTES: i64 = 128 * 1024;
+    /// Path of the marker the fake `git` creates when its check starts.
+    #[cfg(all(unix, feature = "tui"))]
+    pub(super) const GIT_STARTED_MARKER_ENV: &str = "DOCTOR_GIT_STARTED";
+    /// Path of the marker the fake `git` creates when its check completes.
+    #[cfg(all(unix, feature = "tui"))]
+    pub(super) const GIT_COMPLETED_MARKER_ENV: &str = "DOCTOR_GIT_COMPLETED";
 }
 
 fn run_doctor(home: &Path, project: &Path, config_dir: &Path, args: &[&str]) -> Output {
@@ -208,7 +214,11 @@ async fn tui_doctor_quits_promptly_while_git_check_is_in_flight() {
     let fake_git = bin_dir.join("git");
     fs::write(
         &fake_git,
-        "#!/bin/sh\nif [ \"$1\" = \"rev-parse\" ]; then\n  : > \"$DOCTOR_GIT_STARTED\"\n  sleep 8\n  : > \"$DOCTOR_GIT_COMPLETED\"\nfi\nexit 1\n",
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"rev-parse\" ]; then\n  : > \"${started}\"\n  sleep 8\n  : > \"${completed}\"\nfi\nexit 1\n",
+            started = constants::GIT_STARTED_MARKER_ENV,
+            completed = constants::GIT_COMPLETED_MARKER_ENV,
+        ),
     )
     .expect("write fake git");
     let mut perms = fs::metadata(&fake_git)
@@ -226,9 +236,9 @@ async fn tui_doctor_quits_promptly_while_git_check_is_in_flight() {
     let driver = r#"
 import fcntl, os, pty, re, select, struct, subprocess, sys, termios, time
 
-exe, project, home, config_dir = sys.argv[1:5]
-marker = os.environ["DOCTOR_GIT_STARTED"]
-completed = os.environ["DOCTOR_GIT_COMPLETED"]
+exe, project, home, config_dir, started_env, completed_env = sys.argv[1:7]
+marker = os.environ[started_env]
+completed = os.environ[completed_env]
 master, slave = pty.openpty()
 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 36, 0, 0))
 original_mode = termios.tcgetattr(slave)
@@ -296,8 +306,10 @@ finally:
         .arg(&project)
         .arg(&home)
         .arg(&config_dir)
-        .env("DOCTOR_GIT_STARTED", &started_marker)
-        .env("DOCTOR_GIT_COMPLETED", &completed_marker)
+        .arg(constants::GIT_STARTED_MARKER_ENV)
+        .arg(constants::GIT_COMPLETED_MARKER_ENV)
+        .env(constants::GIT_STARTED_MARKER_ENV, &started_marker)
+        .env(constants::GIT_COMPLETED_MARKER_ENV, &completed_marker)
         .env("PATH", path_env)
         .output()
         .expect("run python3 PTY harness");
