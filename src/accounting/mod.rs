@@ -9,6 +9,7 @@
 mod antigravity;
 mod augment;
 pub mod classifier;
+mod claude_store;
 mod codex;
 pub mod constants;
 mod copilot;
@@ -37,5 +38,5 @@ pub use copilot::format_aiu as copilot_format_aiu;
 pub use discover::{analyze, DiscoverReport};
 pub use metrics::{format_coverage, quick_cost_summary, CostSummary};
 pub use parser::{
-    ingest, ingest_claude_only, ingest_pi_only, CoverageState, IngestStats, SourceCoverage,
+    ingest_at, ingest_claude_only, ingest_pi_only, CoverageState, IngestStats, SourceCoverage,
 };
