@@ -70,8 +70,10 @@ records a digest of each tool-use ID scoped to the project and session, the
 issuing message ID and the result size in the local database. This lets a
 later scan match a pending call and count each result once. The first change
 to a transcript imported by an older version triggers one pass over its
-earlier records. Previously recorded totals are preserved if the original
-results are no longer available.
+earlier records. For each message, accounting keeps the larger of the old
+total and the total reconstructed from distinct tool results. If older
+results are missing, new results may leave the displayed total unchanged
+until the reconstructed count exceeds the old total.
 
 Codex local rollouts (`~/.codex/sessions/**/rollout-*.jsonl`) provide cumulative
 native token totals. Cached input is billed at the cache-read rate; native output

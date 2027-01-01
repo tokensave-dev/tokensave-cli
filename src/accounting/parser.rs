@@ -448,6 +448,16 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
         // call or a previously credited result can precede the old cursor.
         let seek_to = if cursor.calls_tracked { offset } else { 0 };
 
+        // A rewind invalidates the old position even if this scan fails.
+        // The writer may restore the old length before the next retry.
+        if offset == 0
+            && cursor.offset > 0
+            && gdb.set_claude_cursor(&path_str, 0, mtime).await.is_err()
+        {
+            had_errors = true;
+            continue;
+        }
+
         let (project_hash, session_id) = extract_path_parts(file_path);
 
         let Ok(f) = fs::File::open(file_path) else {
@@ -528,7 +538,7 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
             }
         }
 
-        // Failed writes leave the cursor in place. Retrying calls and results
+        // Failed writes leave the cursor at the start of the scan. Retrying calls and results
         // is safe even if some of this scan's earlier writes committed.
         if !scan_failed
             && gdb
@@ -678,7 +688,7 @@ pub async fn ingest(gdb: &GlobalDb) -> IngestStats {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use tempfile::TempDir;
 
@@ -686,6 +696,21 @@ mod tests {
         let db_path = tmp.path().join(".tokensave").join("global.db");
         std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
         GlobalDb::open_at(&db_path).await.unwrap()
+    }
+
+    /// Simulate a database write failure while keeping cursor updates available.
+    pub(in crate::accounting) async fn fail_turn_inserts(tmp: &TempDir, fail: bool) {
+        let path = tmp.path().join(".tokensave").join("global.db");
+        crate::db::compatibility::preflight(&path, 0).await.unwrap();
+        let db = libsql::Builder::new_local(path).build().await.unwrap();
+        let conn = db.connect().unwrap();
+        let sql = if fail {
+            "CREATE TRIGGER fail_turn BEFORE INSERT ON turns
+             BEGIN SELECT RAISE(ABORT, 'test'); END;"
+        } else {
+            "DROP TRIGGER fail_turn"
+        };
+        conn.execute_batch(sql).await.unwrap();
     }
 
     /// `ingest_claude_from_home` must not populate Droid coverage or `turns_updated`.
@@ -720,6 +745,51 @@ mod tests {
         let dir = root.join(".claude").join("projects").join("repo");
         fs::create_dir_all(&dir).unwrap();
         dir.join("session.jsonl")
+    }
+
+    #[tokio::test]
+    async fn claude_retries_failed_rewind_after_regrowth() {
+        let home = TempDir::new().unwrap();
+        let db = TempDir::new().unwrap();
+        let gdb = open_test_db(&db).await;
+        let root = home.path();
+        let file = claude_session(root);
+        let path = file.to_str().unwrap();
+        fs::write(&file, format!("{READ_CALL}\n{READ_RESULT}\n")).unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
+        let call = READ_CALL
+            .replace("msg_first", "msg_other")
+            .replace("call", "next");
+        let result = READ_RESULT.replace("call", "next");
+        fail_turn_inserts(&db, true).await;
+        fs::write(&file, format!("{call}\n")).unwrap();
+        let stats = ingest_claude_from_home(&gdb, root).await;
+        assert_eq!(stats.coverage[0].state, CoverageState::Partial);
+        assert_eq!(gdb.claude_cursor(path).await.unwrap().offset, 0);
+
+        fail_turn_inserts(&db, false).await;
+        fs::write(&file, format!("{call}\n{result}\n")).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        for expected in [1, 0] {
+            assert_eq!(
+                ingest_claude_from_home(&gdb, root).await.turns_inserted,
+                expected
+            );
+            assert_eq!(
+                gdb.nav_turns_since(0)
+                    .await
+                    .iter()
+                    .map(|(_, tokens)| tokens)
+                    .sum::<u64>(),
+                4
+            );
+        }
     }
 
     #[tokio::test]

@@ -91,8 +91,8 @@ unchanged.
 
 ## Inventory summary
 
-- SQL-bearing source files: **45**.
-- SQL literal/template occurrences: **409**.
+- SQL-bearing source files: **46**.
+- SQL literal/template occurrences: **411**.
 - Functions retained for construction/binding context: **185**.
 
 ## Source file index
@@ -100,6 +100,7 @@ unchanged.
 | Source file | SQL occurrences |
 | --- | ---: |
 | [src/accounting/codex.rs](../src/accounting/codex.rs) | 1 |
+| [src/accounting/parser.rs](../src/accounting/parser.rs) | 2 |
 | [src/agents/hooks.rs](../src/agents/hooks.rs) | 4 |
 | [src/agents/mod.rs](../src/agents/mod.rs) | 1 |
 | [src/blame_engine.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/blame_engine.rs) | 16 |
@@ -126,8 +127,8 @@ unchanged.
 | [src/extraction/ruby_extractor.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/extraction/ruby_extractor.rs) | 1 |
 | [src/extraction/ruby_template_extractor.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/extraction/ruby_template_extractor.rs) | 1 |
 | [src/graphify.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/graphify.rs) | 5 |
-| [src/global_db.rs](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs) | 52 |
-| [src/global_db/tool_calls.rs](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs) | 10 |
+| [src/global_db.rs](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs) | 52 |
+| [src/global_db/tool_calls.rs](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs) | 10 |
 | [src/graph/imports.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/graph/imports.rs) | 1 |
 | [src/graph/queries.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/graph/queries.rs) | 5 |
 | [src/grep_annotate/index.rs](https://github.com/tokensave-dev/tokensave-core/blob/97ae508cc47ce648079dce7f88c7f6ad3f6cb250/src/grep_annotate/index.rs) | 7 |
@@ -3351,7 +3352,7 @@ CREATE TABLE IF NOT EXISTS projects (
 
 #### Q0257 — `open_at`
 
-Source: [src/global_db.rs:297](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs#L297).
+Source: [src/global_db.rs:297](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs#L297).
 
 ```sql
 CREATE TABLE IF NOT EXISTS turns (
@@ -3602,14 +3603,15 @@ SELECT path FROM projects
 
 Both `insert_turn` and `record_claude_turn` use the same 14 turn fields in column order.
 
-Source: [src/global_db.rs:792](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs#L792).
+Source: [src/global_db.rs:792](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs#L792).
 
 ```sql
-INSERT OR IGNORE INTO turns
+INSERT INTO turns
                  (message_id, project_hash, session_id, model, timestamp,
                   input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
                   cost_usd, category, tool_names, agent, credits)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT(message_id) DO NOTHING
 ```
 
 #### Q0281 — `add_tool_result_tokens`
@@ -13673,7 +13675,7 @@ ALTER TABLE turns ADD COLUMN usage_revision INTEGER NOT NULL DEFAULT 0
 
 #### Q0391 — `migrate_turns_columns`
 
-Source: [src/global_db.rs:410](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs#L410).
+Source: [src/global_db.rs:410](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs#L410).
 
 ```sql
 SELECT agent, credits, tool_result_tokens, tracked_tool_result_tokens, usage_revision FROM turns LIMIT 0
@@ -13755,7 +13757,7 @@ Source: [src/global_db.rs:325](../src/global_db.rs#L325).
 ```
 
 
-### `migrate_turns_columns` — [src/global_db.rs:380](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs#L380)
+### `migrate_turns_columns` — [src/global_db.rs:380](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs#L380)
 
 ```rust
     async fn migrate_turns_columns(conn: &Connection) -> crate::errors::Result<()> {
@@ -14075,7 +14077,7 @@ bind their inputs in the order shown. Q0453–Q0455 run only in isolated tests.
 
 #### Q0445 — `migrate_turns_columns`
 
-Source: [src/global_db.rs:394](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db.rs#L394).
+Source: [src/global_db.rs:394](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db.rs#L394).
 
 ```sql
 ALTER TABLE turns ADD COLUMN tracked_tool_result_tokens INTEGER NOT NULL DEFAULT 0
@@ -14083,7 +14085,7 @@ ALTER TABLE turns ADD COLUMN tracked_tool_result_tokens INTEGER NOT NULL DEFAULT
 
 #### Q0446 — `install`
 
-Source: [src/global_db/tool_calls.rs:25](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L25).
+Source: [src/global_db/tool_calls.rs:25](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L25).
 
 ```sql
 SELECT claude_calls_tracked FROM parse_offsets LIMIT 0
@@ -14091,7 +14093,7 @@ SELECT claude_calls_tracked FROM parse_offsets LIMIT 0
 
 #### Q0447 — `install`
 
-Source: [src/global_db/tool_calls.rs:29](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L29).
+Source: [src/global_db/tool_calls.rs:29](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L29).
 
 ```sql
 ALTER TABLE parse_offsets ADD COLUMN claude_calls_tracked INTEGER NOT NULL DEFAULT 0
@@ -14099,10 +14101,17 @@ ALTER TABLE parse_offsets ADD COLUMN claude_calls_tracked INTEGER NOT NULL DEFAU
 
 #### Q0448 — `install`
 
-Source: [src/global_db/tool_calls.rs:38](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L38).
+Source: [src/global_db/tool_calls.rs:40](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L40).
 
 ```sql
-CREATE TABLE IF NOT EXISTS claude_tool_calls (
+CREATE TRIGGER IF NOT EXISTS invalidate_claude_cursor
+         AFTER UPDATE OF byte_offset, mtime ON parse_offsets
+         WHEN NEW.claude_calls_tracked != 0
+              AND (NEW.byte_offset != OLD.byte_offset OR NEW.mtime != OLD.mtime)
+         BEGIN
+            UPDATE parse_offsets SET claude_calls_tracked = 0 WHERE file_path = NEW.file_path;
+         END;
+         CREATE TABLE IF NOT EXISTS claude_tool_calls (
             call_key BLOB PRIMARY KEY,
             message_id TEXT NOT NULL,
             credited INTEGER NOT NULL DEFAULT 0
@@ -14124,7 +14133,7 @@ CREATE TABLE IF NOT EXISTS claude_tool_calls (
 
 #### Q0449 — `claude_cursor`
 
-Source: [src/global_db/tool_calls.rs:82](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L82).
+Source: [src/global_db/tool_calls.rs:91](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L91).
 
 ```sql
 SELECT byte_offset, mtime, claude_calls_tracked FROM parse_offsets WHERE file_path = ?1
@@ -14134,19 +14143,18 @@ Binds the transcript path.
 
 #### Q0450 — `set_claude_cursor`
 
-Source: [src/global_db/tool_calls.rs:98](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L98).
+Source: [src/global_db/tool_calls.rs:108](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L108).
 
 ```sql
-INSERT INTO parse_offsets (file_path, byte_offset, mtime, claude_calls_tracked)
+INSERT OR REPLACE INTO parse_offsets (file_path, byte_offset, mtime, claude_calls_tracked)
              VALUES (?1, ?2, ?3, 1)
-             ON CONFLICT(file_path) DO UPDATE SET byte_offset = ?2, mtime = ?3, claude_calls_tracked = 1
 ```
 
 Binds the path, complete byte offset and observed modification time.
 
 #### Q0451 — `record_claude_turn`
 
-Source: [src/global_db/tool_calls.rs:114](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L114).
+Source: [src/global_db/tool_calls.rs:123](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L123).
 
 ```sql
 INSERT INTO claude_tool_calls (call_key, message_id)
@@ -14159,7 +14167,7 @@ Binds the digest of the project, session and call ID, then the message ID, proje
 
 #### Q0452 — `record_claude_tool_result`
 
-Source: [src/global_db/tool_calls.rs:145](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L145).
+Source: [src/global_db/tool_calls.rs:154](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L154).
 
 ```sql
 UPDATE claude_tool_calls SET credited = ?2 WHERE call_key = ?1 AND credited = 0
@@ -14169,7 +14177,7 @@ Binds the same digest and the positive token count. The trigger in Q0448 runs in
 
 #### Q0453 — `legacy_cursors_keep_their_offset_and_timestamp_until_backfill`
 
-Source: [src/global_db/tool_calls.rs:184](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L184).
+Source: [src/global_db/tool_calls.rs:193](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L193).
 
 ```sql
 DROP TABLE parse_offsets;
@@ -14179,7 +14187,7 @@ DROP TABLE parse_offsets;
 
 #### Q0454 — `replay_preserves_legacy_totals_and_recovers_after_a_failed_credit`
 
-Source: [src/global_db/tool_calls.rs:273](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L273).
+Source: [src/global_db/tool_calls.rs:336](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L336).
 
 ```sql
 CREATE TEMP TRIGGER fail_credit BEFORE UPDATE ON turns
@@ -14188,8 +14196,31 @@ CREATE TEMP TRIGGER fail_credit BEFORE UPDATE ON turns
 
 #### Q0455 — `replay_preserves_legacy_totals_and_recovers_after_a_failed_credit`
 
-Source: [src/global_db/tool_calls.rs:283](https://github.com/tokensave-dev/tokensave-mcp/blob/bfff4ed9bc170a719ff32ea57961382b4be454e6/src/global_db/tool_calls.rs#L283).
+Source: [src/global_db/tool_calls.rs:346](https://github.com/tokensave-dev/tokensave-mcp/blob/e087e37f3b9782769af6b0e8094d1a32799fcaf3/src/global_db/tool_calls.rs#L346).
 
 ```sql
 DROP TRIGGER fail_credit
+```
+
+### Interrupted session writes (#1558)
+
+Both parsers use this test helper against an isolated database. It executes
+one fixed batch without parameters to block turn inserts or restore them.
+Cursor writes stay available during the simulated failure.
+
+#### Q0456 — `fail_turn_inserts`
+
+Source: [src/accounting/parser.rs:708](../src/accounting/parser.rs#L708).
+
+```sql
+CREATE TRIGGER fail_turn BEFORE INSERT ON turns
+             BEGIN SELECT RAISE(ABORT, 'test'); END;
+```
+
+#### Q0457 — `fail_turn_inserts`
+
+Source: [src/accounting/parser.rs:711](../src/accounting/parser.rs#L711).
+
+```sql
+DROP TRIGGER fail_turn
 ```
