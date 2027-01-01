@@ -19,7 +19,9 @@ use serde_json::Value;
 use walkdir::WalkDir;
 
 use crate::accounting::classifier;
-use crate::accounting::parser::{parse_timestamp, CoverageState, SourceCoverage};
+use crate::accounting::parser::{
+    parse_timestamp, session_resume_offset, CoverageState, SourceCoverage,
+};
 use crate::global_db::GlobalDb;
 use crate::types::CostTurn;
 
@@ -215,16 +217,10 @@ pub(crate) async fn ingest_dir(gdb: &GlobalDb, root: &Path) -> PiIngestResult {
             .map_or(0, |duration| duration.as_secs());
         let (previous_offset, previous_mtime) =
             gdb.get_parse_offset(&path_str).await.unwrap_or((0, 0));
-        // mtimes have one-second granularity: an append landing in the same
-        // second as the previous ingest does not change the stored mtime, so
-        // also require that the file has not grown past the stored offset.
-        if mtime == previous_mtime && previous_offset > 0 && metadata.len() <= previous_offset {
+        let Some(seek_to) =
+            session_resume_offset(metadata.len(), mtime, previous_offset, previous_mtime)
+        else {
             continue;
-        }
-        let seek_to = if mtime == previous_mtime || (previous_mtime > 0 && mtime > previous_mtime) {
-            previous_offset
-        } else {
-            0
         };
 
         let Ok(file) = fs::File::open(file_path) else {
@@ -368,6 +364,42 @@ mod tests {
         let turn = parse_line(line, "p", "s").unwrap();
         assert_eq!(turn.category, "testing");
         assert_eq!(turn.tool_names, "bash");
+    }
+
+    #[tokio::test]
+    async fn ingest_recovers_from_truncated_sessions() {
+        for advance in [0, 10] {
+            let home = TempDir::new().unwrap();
+            let db = TempDir::new().unwrap();
+            let gdb = open_test_db(&db).await;
+            let root = home.path().join("sessions");
+            let file = write_session(
+                &root,
+                "--proj--",
+                "sess.jsonl",
+                &[ASSISTANT_LINE, ASSISTANT_LINE],
+            );
+            let next = ASSISTANT_LINE.replace("9bc9f5b6", "9bc9f5b7");
+            let path = file.to_str().unwrap();
+            assert_eq!(ingest_dir(&gdb, &root).await.turns_inserted, 1);
+            let (offset, mtime) = gdb.get_parse_offset(path).await.unwrap();
+            let shorter = format!("{next}\n");
+            assert!((shorter.len() as u64) < offset);
+            fs::write(&file, &shorter).unwrap();
+            let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime + advance);
+            let writer = fs::File::options().write(true).open(&file).unwrap();
+            writer.set_modified(modified).unwrap();
+            assert_eq!(ingest_dir(&gdb, &root).await.turns_inserted, 1);
+            assert_eq!(
+                gdb.get_parse_offset(path).await,
+                Some((shorter.len() as u64, mtime + advance))
+            );
+
+            writer.set_len(0).unwrap();
+            writer.set_modified(modified).unwrap();
+            assert_eq!(ingest_dir(&gdb, &root).await.turns_inserted, 0);
+            assert_eq!(gdb.get_parse_offset(path).await.unwrap().0, 0);
+        }
     }
 
     #[tokio::test]

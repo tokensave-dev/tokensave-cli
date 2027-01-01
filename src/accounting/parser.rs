@@ -389,6 +389,27 @@ impl IngestStats {
     }
 }
 
+/// Return the next byte to read, or None for an unchanged session.
+/// Second-resolution mtimes can hide both appends and truncations.
+pub(super) fn session_resume_offset(
+    len: u64,
+    mtime: u64,
+    prev_offset: u64,
+    prev_mtime: u64,
+) -> Option<u64> {
+    if len < prev_offset {
+        return Some(0);
+    }
+    if mtime == prev_mtime && prev_offset > 0 && len == prev_offset {
+        return None;
+    }
+    if mtime == prev_mtime || (prev_mtime > 0 && mtime > prev_mtime) {
+        Some(prev_offset)
+    } else {
+        Some(0)
+    }
+}
+
 /// Ingest only Claude Code session files from `home`, skipping any Droid scan.
 ///
 /// Shared by the Claude Stop hook (via [`ingest_claude_only`]) and the full
@@ -417,19 +438,9 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
 
         let (prev_offset, prev_mtime) = gdb.get_parse_offset(&path_str).await.unwrap_or((0, 0));
 
-        // mtimes have one-second granularity: an append landing in the same
-        // second as the previous ingest does not change the stored mtime, so
-        // also require that the file has not grown past the stored offset.
-        // Without the length check that final second's records would be
-        // skipped forever.
-        if mtime == prev_mtime && prev_offset > 0 && meta.len() <= prev_offset {
+        let Some(seek_to) = session_resume_offset(meta.len(), mtime, prev_offset, prev_mtime)
+        else {
             continue;
-        }
-
-        let seek_to = if mtime == prev_mtime || (prev_mtime > 0 && mtime > prev_mtime) {
-            prev_offset
-        } else {
-            0
         };
 
         let (project_hash, session_id) = extract_path_parts(file_path);
@@ -488,13 +499,12 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                     {
                         let turn_cost = turn.cost_usd;
                         let turn_tokens = turn.input_tokens + turn.output_tokens;
-                        // Remember which turn issued each tool call, so the
-                        // result blocks in a later user message can be sized
-                        // and added back to it (#474).
-                        for id in tool_use_ids {
-                            issuing_turn.insert(id, turn.message_id.clone());
-                        }
                         if gdb.insert_turn(&turn).await {
+                            // Result tokens are additive. Replaying a retained
+                            // prefix after truncation must not charge them twice.
+                            for id in tool_use_ids {
+                                issuing_turn.insert(id, turn.message_id.clone());
+                            }
                             total_inserted += 1;
                             total_cost += turn_cost;
                             total_tokens += turn_tokens;
@@ -690,6 +700,52 @@ mod tests {
             "exactly one coverage entry (claude)"
         );
         assert_eq!(stats.coverage[0].agent, "claude");
+    }
+
+    #[tokio::test]
+    async fn ingest_recovers_from_truncated_sessions() {
+        for advance in [0, 10] {
+            let home = TempDir::new().unwrap();
+            let db = TempDir::new().unwrap();
+            let gdb = open_test_db(&db).await;
+            let root = home.path();
+            let dir = root.join(".claude").join("projects").join("repo");
+            fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("session.jsonl");
+            let first = r#"{"type":"assistant","timestamp":"2026-04-14T10:32:15Z","message":{"id":"msg_first","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":20},"content":[{"type":"tool_use","id":"call","name":"Read","input":{}}]}}"#;
+            let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"abcdefgh"}]}}"#;
+            let replay = format!("{first}\n{result}\n");
+            let next = first
+                .replace("msg_first", "msg_next")
+                .replace("call", "next_call");
+            fs::write(&file, format!("{replay}{first}\n{first}\n")).unwrap();
+            let path = file.to_str().unwrap();
+            assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
+            let (offset, mtime) = gdb.get_parse_offset(path).await.unwrap();
+            let shorter = format!("{replay}{next}\n");
+            assert!((shorter.len() as u64) < offset);
+            fs::write(&file, &shorter).unwrap();
+            let modified = std::time::UNIX_EPOCH + std::time::Duration::from_secs(mtime + advance);
+            let writer = fs::File::options().write(true).open(&file).unwrap();
+            writer.set_modified(modified).unwrap();
+            assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
+            assert_eq!(
+                gdb.get_parse_offset(path).await,
+                Some((shorter.len() as u64, mtime + advance))
+            );
+            assert_eq!(
+                gdb.nav_turns_since(0)
+                    .await
+                    .iter()
+                    .map(|(_, tokens)| tokens)
+                    .sum::<u64>(),
+                u64::from(estimate_tokens("abcdefgh"))
+            );
+            writer.set_len(0).unwrap();
+            writer.set_modified(modified).unwrap();
+            assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 0);
+            assert_eq!(gdb.get_parse_offset(path).await.unwrap().0, 0);
+        }
     }
 
     #[tokio::test]
