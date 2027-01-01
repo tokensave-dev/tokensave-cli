@@ -4,6 +4,7 @@
 //! model/usage/tool data, and inserts them into the `turns` table via
 //! `GlobalDb`. Uses offset tracking for incremental re-parsing.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -456,12 +457,12 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
             continue;
         }
 
-        // `tool_use_id` -> the message that issued it, so a result found in a
-        // later line can be attributed back (#474). Per session file, and
-        // entries are removed as they are consumed, so it holds only the calls
-        // still awaiting a result.
-        let mut issuing_turn: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
+        // Claude can split a message across records. Only messages inserted
+        // in this scan can accrue result tokens, excluding replayed prefixes.
+        // Both collections live for one file scan. Keep consumed call IDs
+        // with a None value so repeated records cannot charge twice (#474).
+        let mut inserted_messages = HashSet::new();
+        let mut issuing_turn: HashMap<String, Option<String>> = HashMap::new();
 
         let mut line = Vec::new();
         let mut current_offset = seek_to;
@@ -497,24 +498,28 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                     if let Some((turn, tool_use_ids)) =
                         parse_line(trimmed, &project_hash, &session_id)
                     {
-                        let turn_cost = turn.cost_usd;
-                        let turn_tokens = turn.input_tokens + turn.output_tokens;
-                        if gdb.insert_turn(&turn).await {
-                            // Result tokens are additive. Replaying a retained
-                            // prefix after truncation must not charge them twice.
+                        let inserted = gdb.insert_turn(&turn).await;
+                        if inserted || inserted_messages.contains(&turn.message_id) {
                             for id in tool_use_ids {
-                                issuing_turn.insert(id, turn.message_id.clone());
+                                issuing_turn
+                                    .entry(id)
+                                    .or_insert_with(|| Some(turn.message_id.clone()));
                             }
+                        }
+                        if inserted {
+                            inserted_messages.insert(turn.message_id);
                             total_inserted += 1;
-                            total_cost += turn_cost;
-                            total_tokens += turn_tokens;
+                            total_cost += turn.cost_usd;
+                            total_tokens += turn.input_tokens + turn.output_tokens;
                         }
                     } else {
                         for (tool_use_id, tokens) in parse_tool_results(trimmed) {
                             // An id with no remembered turn is what a resumed
                             // parse sees when the assistant line fell before
                             // the stored offset; there is nothing to add it to.
-                            if let Some(message_id) = issuing_turn.remove(&tool_use_id) {
+                            if let Some(message_id) =
+                                issuing_turn.get_mut(&tool_use_id).and_then(Option::take)
+                            {
                                 gdb.add_tool_result_tokens(&message_id, tokens).await;
                             }
                         }
@@ -714,13 +719,20 @@ mod tests {
             let file = dir.join("session.jsonl");
             let first = r#"{"type":"assistant","timestamp":"2026-04-14T10:32:15Z","message":{"id":"msg_first","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":20},"content":[{"type":"tool_use","id":"call","name":"Read","input":{}}]}}"#;
             let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"abcdefgh"}]}}"#;
-            let replay = format!("{first}\n{result}\n");
+            // Claude can split distinct calls from one message across records.
+            // Repeating a completed call must not charge its result again.
+            let second = first.replace("call", "second");
+            let second_result = result.replace("call", "second");
+            let replay =
+                format!("{first}\n{second}\n{result}\n{second_result}\n{first}\n{result}\n");
+            let expected_tokens = 2 * u64::from(estimate_tokens("abcdefgh"));
             let next = first
                 .replace("msg_first", "msg_next")
                 .replace("call", "next_call");
             fs::write(&file, format!("{replay}{first}\n{first}\n")).unwrap();
             let path = file.to_str().unwrap();
             assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
+            assert_eq!(gdb.nav_turns_since(0).await[0].1, expected_tokens);
             let (offset, mtime) = gdb.get_parse_offset(path).await.unwrap();
             let shorter = format!("{replay}{next}\n");
             assert!((shorter.len() as u64) < offset);
@@ -739,7 +751,7 @@ mod tests {
                     .iter()
                     .map(|(_, tokens)| tokens)
                     .sum::<u64>(),
-                u64::from(estimate_tokens("abcdefgh"))
+                expected_tokens
             );
             writer.set_len(0).unwrap();
             writer.set_modified(modified).unwrap();
