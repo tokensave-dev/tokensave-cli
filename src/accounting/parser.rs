@@ -439,7 +439,10 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
 
         let (prev_offset, prev_mtime) = gdb.get_parse_offset(&path_str).await.unwrap_or((0, 0));
 
-        let Some(seek_to) = session_resume_offset(meta.len(), mtime, prev_offset, prev_mtime)
+        // A zero saved timestamp marks a replay. Its complete prefix is
+        // still valid, so use length alone to resume or rewind it.
+        let cursor_mtime = if prev_mtime == 0 { mtime } else { prev_mtime };
+        let Some(seek_to) = session_resume_offset(meta.len(), mtime, prev_offset, cursor_mtime)
         else {
             continue;
         };
@@ -457,14 +460,13 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
             continue;
         }
 
-        // A valid assistant record can be inserted before its newline arrives.
-        // Only the first record at a resumed cursor can be that retried tail.
-        // A rewind instead replays old records whose results may be charged.
-        let resuming = seek_to == prev_offset && prev_mtime > 0;
-        // Claude can split an eligible message across several records.
+        // On append, any record can add calls to an earlier message, even
+        // after intervening progress records. On replay, only messages first
+        // inserted in this scan can safely contribute results.
+        let appending = seek_to == prev_offset && prev_mtime > 0;
+        let mut inserted_messages = HashSet::new();
         // Both collections live for one file scan. Keep consumed call IDs
         // with a None value so repeated records cannot charge twice (#474).
-        let mut eligible_messages = HashSet::new();
         let mut issuing_turn: HashMap<String, Option<String>> = HashMap::new();
 
         let mut line = Vec::new();
@@ -486,7 +488,6 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                     break;
                 }
                 Ok(n) => {
-                    let retry_candidate = resuming && current_offset == seek_to;
                     current_offset += n as u64;
                     let complete = line.ends_with(b"\n");
                     if complete {
@@ -503,20 +504,17 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                         parse_line(trimmed, &project_hash, &session_id)
                     {
                         let inserted = gdb.insert_turn(&turn).await;
-                        if inserted
-                            || retry_candidate
-                            || eligible_messages.contains(&turn.message_id)
-                        {
+                        if appending || inserted || inserted_messages.contains(&turn.message_id) {
                             for id in tool_use_ids {
                                 issuing_turn
                                     .entry(id)
                                     .or_insert_with(|| Some(turn.message_id.clone()));
                             }
                         }
-                        if inserted || retry_candidate {
-                            eligible_messages.insert(turn.message_id);
-                        }
                         if inserted {
+                            if !appending {
+                                inserted_messages.insert(turn.message_id);
+                            }
                             total_inserted += 1;
                             total_cost += turn.cost_usd;
                             total_tokens += turn.input_tokens + turn.output_tokens;
@@ -538,9 +536,13 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
         }
 
         if !read_failed {
-            // An empty file has no tail to retry. Reset the cursor so a
-            // restored transcript starts as a fresh scan at byte zero.
-            let saved_mtime = if current_offset == 0 { 0 } else { mtime };
+            // End replay once a new message is inserted, even if its final
+            // newline is missing. Its retry can then collect new results.
+            let saved_mtime = if appending || !inserted_messages.is_empty() {
+                mtime
+            } else {
+                0
+            };
             gdb.set_parse_offset(&path_str, complete_offset, saved_mtime)
                 .await;
         }
@@ -751,12 +753,50 @@ mod tests {
                 );
             }
 
-            // Rebuilding an emptied file is a replay, even at offset zero.
-            fs::write(&file, "").unwrap();
-            ingest_claude_from_home(&gdb, root).await;
-            fs::write(&file, completed).unwrap();
-            ingest_claude_from_home(&gdb, root).await;
+            // Stopping a restore at a record boundary, inside the call, or
+            // just before its newline must not make the result new again.
+            for tail in ["", "{", READ_CALL] {
+                fs::write(&file, format!("{prefix}{tail}")).unwrap();
+                for _ in 0..2 {
+                    assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 0);
+                }
+                assert_eq!(
+                    gdb.get_parse_offset(path).await.unwrap().0,
+                    prefix.len() as u64
+                );
+                fs::write(&file, &completed).unwrap();
+                assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 0);
+                assert_eq!(gdb.nav_turns_since(0).await[0].1, 2);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn claude_credits_split_calls_after_progress_on_append() {
+        use std::io::Write;
+
+        let progress = r#"{"type":"progress"}"#;
+        let call = READ_CALL.replace("call", "second");
+        let result = READ_RESULT.replace("call", "second");
+        for split in [0, progress.len()] {
+            let home = TempDir::new().unwrap();
+            let db = TempDir::new().unwrap();
+            let gdb = open_test_db(&db).await;
+            let root = home.path();
+            let dir = root.join(".claude").join("projects").join("repo");
+            fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("session.jsonl");
+            let (before, after) = progress.split_at(split);
+            fs::write(&file, format!("{READ_CALL}\n{READ_RESULT}\n{before}")).unwrap();
+            assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
             assert_eq!(gdb.nav_turns_since(0).await[0].1, 2);
+
+            let mut writer = fs::File::options().append(true).open(&file).unwrap();
+            writeln!(writer, "{after}\n{call}\n{result}").unwrap();
+            for _ in 0..2 {
+                assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 0);
+                assert_eq!(gdb.nav_turns_since(0).await[0].1, 4);
+            }
         }
     }
 

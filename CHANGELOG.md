@@ -11,6 +11,10 @@ and this project uses [maintenance-based versioning](TOKENSAVE-VERSIONING.md), n
 
 - Scope the CLI's direct grammar dependencies to developer targets and document source installation on systems with limited temporary disk space. (Refs #1477)
 
+### Fixed
+
+- Resume accounting after Claude Code or Pi session files shrink. Claude Code accounting also avoids counting restored tool results twice and credits new calls split across records. (Refs #1558)
+
 ## [8.0.0-rc.9] - 2026-12-27
 
 Ninth release candidate for 8.0.0, built on `tokensave-core` 0.1.12 and
