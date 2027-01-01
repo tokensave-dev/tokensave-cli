@@ -457,11 +457,14 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
             continue;
         }
 
-        // Claude can split a message across records. Only messages inserted
-        // in this scan can accrue result tokens, excluding replayed prefixes.
+        // A valid assistant record can be inserted before its newline arrives.
+        // Only the first record at a resumed cursor can be that retried tail.
+        // A rewind instead replays old records whose results may be charged.
+        let resuming = seek_to == prev_offset && prev_mtime > 0;
+        // Claude can split an eligible message across several records.
         // Both collections live for one file scan. Keep consumed call IDs
         // with a None value so repeated records cannot charge twice (#474).
-        let mut inserted_messages = HashSet::new();
+        let mut eligible_messages = HashSet::new();
         let mut issuing_turn: HashMap<String, Option<String>> = HashMap::new();
 
         let mut line = Vec::new();
@@ -483,6 +486,7 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                     break;
                 }
                 Ok(n) => {
+                    let retry_candidate = resuming && current_offset == seek_to;
                     current_offset += n as u64;
                     let complete = line.ends_with(b"\n");
                     if complete {
@@ -499,15 +503,20 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
                         parse_line(trimmed, &project_hash, &session_id)
                     {
                         let inserted = gdb.insert_turn(&turn).await;
-                        if inserted || inserted_messages.contains(&turn.message_id) {
+                        if inserted
+                            || retry_candidate
+                            || eligible_messages.contains(&turn.message_id)
+                        {
                             for id in tool_use_ids {
                                 issuing_turn
                                     .entry(id)
                                     .or_insert_with(|| Some(turn.message_id.clone()));
                             }
                         }
+                        if inserted || retry_candidate {
+                            eligible_messages.insert(turn.message_id);
+                        }
                         if inserted {
-                            inserted_messages.insert(turn.message_id);
                             total_inserted += 1;
                             total_cost += turn.cost_usd;
                             total_tokens += turn.input_tokens + turn.output_tokens;
@@ -529,7 +538,10 @@ async fn ingest_claude_from_home(gdb: &GlobalDb, home: &Path) -> IngestStats {
         }
 
         if !read_failed {
-            gdb.set_parse_offset(&path_str, complete_offset, mtime)
+            // An empty file has no tail to retry. Reset the cursor so a
+            // restored transcript starts as a fresh scan at byte zero.
+            let saved_mtime = if current_offset == 0 { 0 } else { mtime };
+            gdb.set_parse_offset(&path_str, complete_offset, saved_mtime)
                 .await;
         }
     }
@@ -707,6 +719,47 @@ mod tests {
         assert_eq!(stats.coverage[0].agent, "claude");
     }
 
+    const READ_CALL: &str = r#"{"type":"assistant","timestamp":"2026-04-14T10:32:15Z","message":{"id":"msg_first","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":20},"content":[{"type":"tool_use","id":"call","name":"Read","input":{}}]}}"#;
+    const READ_RESULT: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"abcdefgh"}]}}"#;
+
+    #[tokio::test]
+    async fn claude_credits_a_retried_tool_call_once() {
+        for prefix in ["", "{}\n"] {
+            let home = TempDir::new().unwrap();
+            let db = TempDir::new().unwrap();
+            let gdb = open_test_db(&db).await;
+            let root = home.path();
+            let dir = root.join(".claude").join("projects").join("repo");
+            fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("session.jsonl");
+            let path = file.to_str().unwrap();
+            fs::write(&file, format!("{prefix}{READ_CALL}")).unwrap();
+            assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 1);
+            assert_eq!(
+                gdb.get_parse_offset(path).await.unwrap().0,
+                prefix.len() as u64
+            );
+
+            let completed = format!("{prefix}{READ_CALL}\n{READ_RESULT}\n");
+            fs::write(&file, &completed).unwrap();
+            for _ in 0..2 {
+                assert_eq!(ingest_claude_from_home(&gdb, root).await.turns_inserted, 0);
+                assert_eq!(gdb.nav_turns_since(0).await[0].1, 2);
+                assert_eq!(
+                    gdb.get_parse_offset(path).await.unwrap().0,
+                    completed.len() as u64
+                );
+            }
+
+            // Rebuilding an emptied file is a replay, even at offset zero.
+            fs::write(&file, "").unwrap();
+            ingest_claude_from_home(&gdb, root).await;
+            fs::write(&file, completed).unwrap();
+            ingest_claude_from_home(&gdb, root).await;
+            assert_eq!(gdb.nav_turns_since(0).await[0].1, 2);
+        }
+    }
+
     #[tokio::test]
     async fn ingest_recovers_from_truncated_sessions() {
         for advance in [0, 10] {
@@ -717,8 +770,8 @@ mod tests {
             let dir = root.join(".claude").join("projects").join("repo");
             fs::create_dir_all(&dir).unwrap();
             let file = dir.join("session.jsonl");
-            let first = r#"{"type":"assistant","timestamp":"2026-04-14T10:32:15Z","message":{"id":"msg_first","model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":20},"content":[{"type":"tool_use","id":"call","name":"Read","input":{}}]}}"#;
-            let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":"abcdefgh"}]}}"#;
+            let first = READ_CALL;
+            let result = READ_RESULT;
             // Claude can split distinct calls from one message across records.
             // Repeating a completed call must not charge its result again.
             let second = first.replace("call", "second");
