@@ -484,3 +484,34 @@ async fn limit_caps_each_match_and_reports_total() {
     assert_eq!(tree.matches("|- implements").count(), 1, "{tree}");
     assert!(tree.contains("count: 1 of 3 (truncated"), "{tree}");
 }
+
+/// The CLI's pinned engine and MCP handler must agree after a sync (#1551).
+#[tokio::test]
+async fn rust_variant_users_follow_incremental_index_changes() {
+    let dir = TempDir::new().expect("project");
+    let root = dir.path();
+    fs::write(
+        root.join("lib.rs"),
+        "mod walk; pub enum Error { Loop { path: String } }",
+    )
+    .expect("enum");
+    let walk = root.join("walk.rs");
+    fs::write(
+        &walk,
+        "use crate::Error; pub fn make(path: String) -> Error { Error::Loop { path } }",
+    )
+    .expect("constructor");
+    let cg = TokenSave::init(root).await.expect("init");
+    cg.index_all().await.expect("index");
+    let args = json!({"symbol":"Error::Loop", "max_depth":1});
+    let callers = call_json(&cg, "tokensave_callers", args.clone()).await;
+    assert_eq!(names(&callers["matches"][0]["callers"]), ["make"]);
+
+    fs::write(&walk, "use crate::Error; pub fn read(e: Error) -> String { match e { Error::Loop { path } => path } }")
+        .expect("replace constructor with pattern");
+    cg.sync().await.expect("sync");
+    let callers = call_json(&cg, "tokensave_callers", args.clone()).await;
+    assert_eq!(names(&callers["matches"][0]["callers"]), ["read"]);
+    let impact = call_json(&cg, "tokensave_impact", args).await;
+    assert_eq!(names(&impact["matches"][0]["nodes"]), ["Loop", "read"]);
+}

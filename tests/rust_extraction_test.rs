@@ -840,10 +840,15 @@ fn use_foo() {
         ref_names.contains(&"Foo::new"),
         "expected Foo::new call, got: {ref_names:?}"
     );
-    // The inferred receiver type identifies the method without a bare-name call.
+    // A receiver inferred from a binding must be distinguishable from a
+    // written path, which could name a tuple variant (#1551).
     assert!(
-        ref_names.contains(&"Foo::bar"),
-        "expected receiver-qualified Foo::bar call, got: {ref_names:?}"
+        ref_names.contains(&"<rust-typed>::Foo::bar"),
+        "expected an inferred Foo::bar call, got: {ref_names:?}"
+    );
+    assert!(
+        !ref_names.contains(&"Foo::bar"),
+        "f.bar() must not produce a written path: {ref_names:?}"
     );
     assert!(
         !ref_names.contains(&"bar"),
@@ -881,19 +886,22 @@ fn via_param(r: &mut Renderer) {
     let extractor = RustExtractor;
     let result = extractor.extract("render.rs", source);
 
-    let has_ref = |name: &str| {
-        result.unresolved_refs.iter().any(|u| {
-            u.reference_name == name && u.reference_kind == tokensave::types::EdgeKind::Calls
-        })
-    };
-
-    assert!(
-        has_ref("Renderer::render"),
-        "expected a Renderer::render call ref from the constructor/param/self receivers, got: {:?}",
-        result
+    assert!(result.errors.is_empty(), "errors: {:?}", result.errors);
+    for caller in ["run", "via_ctor", "via_param"] {
+        let node = result
+            .nodes
+            .iter()
+            .find(|node| node.name == caller)
+            .unwrap_or_else(|| panic!("missing caller {caller}"));
+        let calls: Vec<_> = result
             .unresolved_refs
             .iter()
-            .map(|u| &u.reference_name)
-            .collect::<Vec<_>>()
-    );
+            .filter(|r| r.from_node_id == node.id && r.reference_kind == EdgeKind::Calls)
+            .map(|r| r.reference_name.as_str())
+            .collect();
+        assert!(
+            calls.contains(&"<rust-typed>::Renderer::render"),
+            "expected an inferred Renderer::render call from {caller}, got: {calls:?}"
+        );
+    }
 }
