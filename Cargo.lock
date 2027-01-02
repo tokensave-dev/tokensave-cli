@@ -3703,7 +3703,7 @@ dependencies = [
 [[package]]
 name = "tokensave-core"
 version = "0.1.14"
-source = "git+https://github.com/atontini/tokensave-core.git?rev=1f916890ccdf922657603a41cc98b13026fd126e#1f916890ccdf922657603a41cc98b13026fd126e"
+source = "git+https://github.com/atontini/tokensave-core.git?rev=afcc879a743e0343fbb027574ccba94b6fdeff59#afcc879a743e0343fbb027574ccba94b6fdeff59"
 dependencies = [
  "bincode",
  "cc",
@@ -3799,7 +3799,7 @@ dependencies = [
 [[package]]
 name = "tokensave-mcp"
 version = "0.2.14"
-source = "git+https://github.com/atontini/tokensave-mcp.git?rev=f8bb869bfc42c1b2d2b2a73be45f4eca9ff3de51#f8bb869bfc42c1b2d2b2a73be45f4eca9ff3de51"
+source = "git+https://github.com/atontini/tokensave-mcp.git?rev=73bcbcb377a359439d02137b7fee1e3593bca647#73bcbcb377a359439d02137b7fee1e3593bca647"
 dependencies = [
  "dekobon-tree-sitter-groovy",
  "dunce",
